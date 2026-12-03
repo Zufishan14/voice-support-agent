@@ -26,7 +26,8 @@ def _gemini_llm(s: Settings) -> llm.LLM:
 
 def _groq_llm(s: Settings) -> llm.LLM:
     # Groq speaks the OpenAI API, so the OpenAI plugin works with another URL.
-    options: dict[str, str] = {}
+    # Low temperature: we want predictable tool use, not variety.
+    options: dict[str, object] = {"temperature": 0.2, "parallel_tool_calls": False}
     if s.llm_model.startswith("openai/gpt-oss"):
         options["reasoning_effort"] = "low"
     return openai.LLM(

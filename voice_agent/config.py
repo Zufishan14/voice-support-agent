@@ -32,6 +32,7 @@ class Settings(BaseModel):
     tts_model: str = "bulbul:v3"
     tts_speaker: str = "priya"
     tts_language: str = "en-IN"
+    database_url: str = "postgresql://support:support@localhost:5433/support"
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:

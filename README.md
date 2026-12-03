@@ -1,6 +1,6 @@
 # Voice support agent
 
-Status: Phase 1 (minimal voice loop) runs locally.
+Status: Phase 1 runs locally. Phase 2 (ticket tools) works in typed chat and a quiet voice test.
 
     microphone -> VAD -> Deepgram STT -> Groq -> Sarvam TTS -> speaker
 
@@ -8,7 +8,9 @@ Status: Phase 1 (minimal voice loop) runs locally.
 
     cp .env.example .env    # then add Deepgram, Groq and Sarvam keys
     uv sync
+    docker compose up -d db
     uv run pytest
+    uv run python -m scripts.chat_text    # typed chat, shows tool calls
     uv run agent.py console
 
 Use headphones, or the agent may hear itself. Press Ctrl+C to stop.
@@ -54,5 +56,29 @@ first run, so treat the comparison as indicative.
 ## Known issues
 
 - A pause mid-sentence can end the user's turn too early.
-- The agent answers off-topic questions (no scope guardrail yet).
+- Off-topic refusal is only a prompt instruction, not yet tested.
+- No authentication: anyone can look up any ticket number.
+- A handoff is only recorded; no human is connected.
+- Seen in testing: the model told the user it was transferring them (prompt
+  changed, needs re-test), and answered a repeat status question from memory
+  (same).
+- Seen once: the model called a non-existent tool `hand-off`. Groq rejected it
+  and the automatic retry succeeded, at the cost of extra delay.
 - Replies are English only.
+- Voice test: a ticket was created without consent. A pause split one
+  sentence and the second half counted as the confirmation. The code now
+  requires the agent to have said the title and priority, then a clear yes.
+- Typed test: the model wrote the user's "yes" itself, claimed a refused
+  ticket was created, and once produced garbled output. Not yet re-tested.
+- Voice tool session: 4 turns, p50 2314 ms, p95 5129 ms. Transcript delay was
+  1.3-3.8 s against about 0.4 s earlier; cause unknown.
+
+## Phase 2 voice re-test (3 Dec 2026)
+
+A ticket was drafted, read back, confirmed by voice and created. 5 turns,
+end-to-end p50 1203 ms, p95 3079 ms (the slowest turn created the ticket).
+
+A second run picked up background speech: the agent treated it as the user,
+interrupted itself repeatedly and recorded handoffs nobody asked for. It did
+not create a ticket. Open items: noise handling and turn detection (Phase 4).
+The handoff prompt was tightened afterwards and has not been re-tested.
