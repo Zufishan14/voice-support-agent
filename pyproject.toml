@@ -1,0 +1,20 @@
+[project]
+name = "voice-support-agent"
+version = "0.1.0"
+description = "Real-time voice support agent for a ticketing system"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "livekit-agents[deepgram,google,openai,sarvam,silero]>=1.8,<2",
+    "pydantic>=2.9,<3",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

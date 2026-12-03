@@ -1,0 +1,58 @@
+# Voice support agent
+
+Status: Phase 1 (minimal voice loop) runs locally.
+
+    microphone -> VAD -> Deepgram STT -> Groq -> Sarvam TTS -> speaker
+
+## Run
+
+    cp .env.example .env    # then add Deepgram, Groq and Sarvam keys
+    uv sync
+    uv run pytest
+    uv run agent.py console
+
+Use headphones, or the agent may hear itself. Press Ctrl+C to stop.
+Per-turn latency is printed and appended to `logs/latency.jsonl`.
+
+## Phase 1 measurements (3 Dec 2026, console mode)
+
+### First run: Gemini 3.5 Flash-Lite
+
+| Turn | Language | End-to-end | End-of-turn | LLM first token | TTS first audio |
+|---|---|---|---|---|---|
+| 1 | English | 2037 ms | 577 ms | 1295 ms | 194 ms |
+| 2 | Hindi | 5449 ms | 2398 ms | 2714 ms | 200 ms |
+| 3 | English | 6513 ms | 577 ms | 4573 ms | 1340 ms |
+| 4 | English | 4250 ms | 577 ms | 3503 ms | 203 ms |
+
+p50 4250 ms, p95 6513 ms (nearest rank). Four turns is too few to be a
+benchmark. LLM first token was the largest part of every turn except that
+turn 2 also lost 2.4 s waiting for the transcript. Causes not yet known.
+
+### Isolating the LLM (time to first token, 5 runs each, tiny prompt)
+
+| Model | Median | Worst |
+|---|---|---|
+| Gemini 3.5 Flash-Lite | 4943 ms | 8276 ms |
+| Groq gpt-oss-120b | 431 ms | 539 ms |
+| Groq gpt-oss-20b | 406 ms | 524 ms |
+
+### Second run: Groq gpt-oss-120b
+
+| Turn | End-to-end | End-of-turn | LLM first token | TTS first audio |
+|---|---|---|---|---|
+| 1 | 961 ms | 577 ms | 270 ms | 196 ms |
+| 2 | 1383 ms | 577 ms | 463 ms | 193 ms |
+| 3 (interrupted) | 1258 ms | 576 ms | 467 ms | 195 ms |
+| 4 | 1192 ms | 577 ms | 466 ms | 204 ms |
+| 5 | 1272 ms | 577 ms | 473 ms | 195 ms |
+| 6 | 1575 ms | 790 ms | 481 ms | 195 ms |
+
+p50 1258 ms, p95 1575 ms. Six English turns; not the same questions as the
+first run, so treat the comparison as indicative.
+
+## Known issues
+
+- A pause mid-sentence can end the user's turn too early.
+- The agent answers off-topic questions (no scope guardrail yet).
+- Replies are English only.
