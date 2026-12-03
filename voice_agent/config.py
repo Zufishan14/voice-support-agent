@@ -31,6 +31,8 @@ class Settings(BaseModel):
     llm_model: str = "openai/gpt-oss-120b"
     tts_model: str = "bulbul:v3"
     tts_speaker: str = "priya"
+    # Cosine similarity below this counts as "no FAQ". Tune with check_retrieval.
+    faq_min_score: float = 0.3
     tts_language: str = "en-IN"
     database_url: str = "postgresql://support:support@localhost:5433/support"
 

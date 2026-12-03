@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from livekit.agents import (
     AgentSession,
     ConversationItemAddedEvent,
     JobContext,
+    JobProcess,
     cli,
 )
 from livekit.agents.llm import ChatMessage
@@ -19,6 +21,7 @@ from livekit.plugins import silero
 
 from voice_agent.config import load_settings
 from voice_agent.db import PostgresRepository
+from voice_agent.knowledge import load_knowledge_base
 from voice_agent.latency import LatencyTracker
 from voice_agent.providers import build_llm, build_stt, build_tts
 from voice_agent.support_agent import SupportAgent
@@ -28,7 +31,18 @@ ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env")
 logger = logging.getLogger("voice_agent")
 
-server = AgentServer()
+
+def prewarm(proc: JobProcess) -> None:
+    """Load models before any call arrives, so loading never stalls a live call."""
+    start = time.perf_counter()
+    proc.userdata["kb"] = load_knowledge_base(ROOT)
+    proc.userdata["vad"] = silero.VAD.load()
+    print(f"Models loaded in {time.perf_counter() - start:.1f}s")
+
+
+# The default 10s start-up timeout is too short for a slow model load.
+server = AgentServer(initialize_process_timeout=120)
+server.setup_fnc = prewarm
 
 
 @server.rtc_session()
@@ -40,7 +54,7 @@ async def entrypoint(ctx: JobContext) -> None:
         stt=build_stt(settings),
         llm=build_llm(settings),
         tts=build_tts(settings),
-        vad=silero.VAD.load(),
+        vad=ctx.proc.userdata["vad"],
         turn_handling={"turn_detection": "vad"},
     )
     tracker = LatencyTracker(ROOT / "logs" / "latency.jsonl")
@@ -75,7 +89,12 @@ async def entrypoint(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(shutdown)
 
     await session.start(
-        agent=SupportAgent(TicketService(repo, session_id)), room=ctx.room
+        agent=SupportAgent(
+            TicketService(repo, session_id),
+            ctx.proc.userdata["kb"],
+            settings.faq_min_score,
+        ),
+        room=ctx.room,
     )
     # A fixed greeting costs no LLM request.
     await session.say("Hi, this is support. How can I help?")

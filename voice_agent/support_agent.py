@@ -1,14 +1,21 @@
-"""The LiveKit agent: instructions plus thin tool wrappers around TicketService."""
+"""The LiveKit agent: instructions plus thin wrappers around tickets and FAQs."""
+
+import asyncio
 
 from livekit.agents import Agent, RunContext, function_tool
 
 from voice_agent.confirmation import Said
+from voice_agent.knowledge import KnowledgeBase, answer_context
 from voice_agent.tickets import TicketService
 
 INSTRUCTIONS = """\
 You are a voice support assistant for a ticketing system.
 Your words are spoken aloud: reply in one or two short sentences, with no
 markdown, lists or emoji. Reply in English.
+
+How-to questions:
+- For any IT question, such as passwords, VPN, Wi-Fi, printers or email, call
+  search_faq first and answer only from what it returns, naming the source.
 
 Tickets:
 - To open a ticket, call draft_ticket, read the draft back, and ask the user to
@@ -22,7 +29,7 @@ Tickets:
   for someone else, do not call any tool: ask them to repeat.
   It only records a request. Never say you are transferring or connecting the
   user, and never ask them to hold. Say nothing about it before the tool returns.
-Anything about tickets is in scope, including follow-up questions about one you
+Anything about tickets or IT support is in scope, including follow-up questions about one you
 just looked up, such as its title or priority. You cannot list or count tickets:
 say so and offer to check one by number. Politely decline only topics that have
 nothing to do with support.
@@ -38,9 +45,22 @@ def _said(context: RunContext) -> list[Said]:
 
 
 class SupportAgent(Agent):
-    def __init__(self, tickets: TicketService) -> None:
+    def __init__(self, tickets: TicketService, kb: KnowledgeBase, min_score: float) -> None:
         super().__init__(instructions=INSTRUCTIONS)
         self._tickets = tickets
+        self._kb = kb
+        self._min_score = min_score
+
+    @function_tool
+    async def search_faq(self, context: RunContext, query: str) -> str:
+        """Search the IT help articles.
+
+        Args:
+            query: The user's question.
+        """
+        # Embedding is CPU work; keep it off the audio event loop.
+        hits = await asyncio.to_thread(self._kb.search, query)
+        return answer_context(hits, self._min_score)
 
     @function_tool
     async def draft_ticket(

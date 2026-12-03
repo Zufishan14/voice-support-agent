@@ -4,6 +4,25 @@ Status: Phase 1 runs locally. Phase 2 (ticket tools) works in typed chat and a q
 
     microphone -> VAD -> Deepgram STT -> Groq -> Sarvam TTS -> speaker
 
+## FAQ search
+
+`faqs/*.md` is made-up sample content. Each `##` section is one chunk, embedded
+locally and ranked by cosine similarity in memory. Check retrieval with
+`uv run python -m scripts.check_retrieval`.
+
+Measured on 15 labelled questions (12 English, 3 Hindi) and 4 unrelated ones:
+
+- Top-1 source correct: 13/15.
+- Lowest correct score 0.26, highest unrelated score 0.25, so no threshold
+  separates them with a useful margin.
+- At the chosen threshold of 0.3: 11/15 get the right source, 4/4 unrelated
+  are rejected, and one wrong source (two-factor matched to password reset)
+  still passes.
+
+The threshold was picked on these same questions, so treat the numbers as
+optimistic. The LLM is a second filter: it is told to say it doesn't know when
+the passages don't answer the question.
+
 ## Run
 
     cp .env.example .env    # then add Deepgram, Groq and Sarvam keys

@@ -13,6 +13,7 @@ from livekit.agents import AgentSession
 
 from voice_agent.config import load_settings
 from voice_agent.db import PostgresRepository
+from voice_agent.knowledge import load_knowledge_base
 from voice_agent.providers import build_llm
 from voice_agent.support_agent import SupportAgent
 from voice_agent.tickets import TicketService
@@ -24,7 +25,9 @@ async def main() -> None:
     settings = load_settings(os.environ)
     repo = PostgresRepository(settings.database_url)
     async with AgentSession(llm=build_llm(settings)) as session:
-        await session.start(SupportAgent(TicketService(repo, f"text-{uuid.uuid4().hex}")))
+        kb = load_knowledge_base(Path(__file__).parent.parent)
+        tickets = TicketService(repo, f"text-{uuid.uuid4().hex}")
+        await session.start(SupportAgent(tickets, kb, settings.faq_min_score))
         print("Type a message. Empty line to quit.")
         while text := (await asyncio.to_thread(input, "You: ")).strip():
             result = await session.run(user_input=text)

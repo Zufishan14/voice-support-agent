@@ -5,6 +5,7 @@ description = "Real-time voice support agent for a ticketing system"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "asyncpg>=0.30",
+    "fastembed>=0.4",
     "livekit-agents[deepgram,google,openai,sarvam,silero]>=1.8,<2",
     "pydantic>=2.9,<3",
     "python-dotenv>=1.0",
