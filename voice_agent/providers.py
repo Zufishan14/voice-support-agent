@@ -64,3 +64,9 @@ def build_llm(s: Settings) -> llm.LLM:
 
 def build_tts(s: Settings) -> tts.TTS:
     return TTS_BUILDERS[s.tts_provider](s)
+
+
+def set_speech_language(voice: object, code: str) -> None:
+    """Change the speaking language mid-call, for providers that support it."""
+    if isinstance(voice, sarvam.TTS):
+        voice.update_options(target_language_code=code)

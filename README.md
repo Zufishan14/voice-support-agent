@@ -23,6 +23,31 @@ The threshold was picked on these same questions, so treat the numbers as
 optimistic. The LLM is a second filter: it is told to say it doesn't know when
 the passages don't answer the question.
 
+## Hindi and English
+
+The reply language follows the script of the user's latest message. The ticket
+confirmation question is fixed text spoken by code, so the model cannot reword
+it. Limits: Hindi typed in Latin letters is treated as English, the greeting is
+always English, and the yes/no check uses a hand-written word list.
+
+## Guards in code
+
+- The confirmation question and the new ticket number are fixed sentences spoken
+  by code. A ticket needs a clear yes after the whole question was heard.
+- Spoken ticket numbers are read from the user's words, because the model has
+  dropped digits.
+- If the language model fails (for example a rate limit), the agent says it is
+  busy.
+
+## Known gaps
+
+- Not yet tested by voice: refusing a "yes" that interrupts the question, the
+  spoken ticket number announcement, the busy message, and background noise.
+- Groq's free limit of 8,000 tokens per minute was hit during a voice test.
+- Replies have occasionally been repeated within one message; cause unknown.
+- Speech recognition has misheard ticket numbers.
+- The latency tracker does not time the sentences spoken by code.
+
 ## Run
 
     cp .env.example .env    # then add Deepgram, Groq and Sarvam keys

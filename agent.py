@@ -12,6 +12,7 @@ from livekit.agents import (
     AgentServer,
     AgentSession,
     ConversationItemAddedEvent,
+    ErrorEvent,
     JobContext,
     JobProcess,
     cli,
@@ -22,8 +23,9 @@ from livekit.plugins import silero
 from voice_agent.config import load_settings
 from voice_agent.db import PostgresRepository
 from voice_agent.knowledge import load_knowledge_base
+from voice_agent.language import BUSY, reply_language
 from voice_agent.latency import LatencyTracker
-from voice_agent.providers import build_llm, build_stt, build_tts
+from voice_agent.providers import build_llm, build_stt, build_tts, set_speech_language
 from voice_agent.support_agent import SupportAgent
 from voice_agent.tickets import TicketService
 
@@ -81,6 +83,18 @@ async def entrypoint(ctx: JobContext) -> None:
             saving.add(task)
             task.add_done_callback(saving.discard)
 
+    @session.on("error")
+    def on_error(event: ErrorEvent) -> None:
+        error = event.error
+        if getattr(error, "type", "") != "llm_error" or getattr(error, "recoverable", True):
+            return
+        said = [
+            m.text_content or ""
+            for m in session.history.items
+            if m.type == "message" and m.role == "user"
+        ]
+        session.say(BUSY[reply_language(said)])
+
     async def shutdown() -> None:
         print(tracker.summary())
         await asyncio.gather(*saving)
@@ -93,6 +107,7 @@ async def entrypoint(ctx: JobContext) -> None:
             TicketService(repo, session_id),
             ctx.proc.userdata["kb"],
             settings.faq_min_score,
+            lambda code: set_speech_language(session.tts, code),
         ),
         room=ctx.room,
     )

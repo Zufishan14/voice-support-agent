@@ -9,6 +9,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from voice_agent.language import Language
+
 Embed = Callable[[Sequence[str]], list[list[float]]]
 
 # A model that handles Hindi questions against English text.
@@ -66,20 +68,38 @@ class KnowledgeBase:
         return sorted(hits, key=lambda h: h.score, reverse=True)[:top_k]
 
 
-def answer_context(hits: list[Hit], min_score: float) -> str:
+ANSWER_IN: dict[Language, str] = {
+    "en": "Answer in English.",
+    "hi": "Answer entirely in Hindi, in Devanagari, translating the passages.",
+}
+
+
+# How to name the article aloud. {source} is the title of the best match.
+CITE: dict[Language, str] = {
+    "en": "According to the {source} article,",
+    "hi": "{source} लेख के अनुसार,",
+}
+
+
+def answer_context(hits: list[Hit], min_score: float, language: Language = "en") -> str:
     """The text handed to the LLM. Weak matches are dropped, not guessed from."""
     good = [h for h in hits if h.score >= min_score]
     if not good:
         return (
-            "No FAQ covers this. Say you don't have that information and offer to "
-            "open a ticket. Do not answer from your own knowledge."
+            f"{ANSWER_IN[language]} No FAQ covers this. Say you don't have that "
+            "information and offer to open a ticket. Do not answer from your own "
+            "knowledge."
         )
-    passages = " ".join(f"[Source: {h.chunk.source}] {h.chunk.text}" for h in good)
+    # No bracketed labels: the model copies them into speech.
+    passages = " ".join(f"The {h.chunk.source} article says: {h.chunk.text}" for h in good)
+    cite = CITE[language].format(source=good[0].chunk.source)
     return (
-        "Answer in one or two sentences using only the passages below that fit the "
-        "question. Name the source as part of the sentence, for example 'According to "
-        "the Printers article', never in brackets. If none fits, say you don't know. "
-        + passages
+        f"{ANSWER_IN[language]} Use one or two sentences and only the passages below "
+        f"that fit the question. The first passage is the best match: do not mix "
+        "in steps from another unless it also answers the question. "
+        f"Begin your answer with the words '{cite}', changing "
+        "the article name only if you used a different one. No brackets. If none "
+        "fits, say you don't know. " + passages
     )
 
 

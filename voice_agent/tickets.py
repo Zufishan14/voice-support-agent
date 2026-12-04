@@ -69,6 +69,38 @@ def _problem(exc: ValidationError) -> str:
     return f"I need a clearer {fields}. Please ask the user for it."
 
 
+_UNITS = "zero one two three four five six seven eight nine".split()
+_TEENS = (
+    "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+).split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def spoken_ticket_number(text: str) -> str | None:
+    """A four-digit number as the user said it, e.g. 'one zero one six'.
+
+    Used instead of the model's argument, which has been seen to drop digits.
+    Returns None when unsure ('one thousand sixteen', Hindi number words).
+    """
+    runs = [""]
+    tens_open = False
+    for word in re.findall(r"[a-z]+|[0-9]+", text.casefold()):
+        if word.isdigit():
+            runs[-1] += word
+        elif word in _UNITS:
+            digit = str(_UNITS.index(word))
+            # 'twenty one' is 21, not 201.
+            runs[-1] = runs[-1][:-1] + digit if tens_open and digit != "0" else runs[-1] + digit
+        elif word in _TEENS:
+            runs[-1] += str(10 + _TEENS.index(word))
+        elif word in _TENS:
+            runs[-1] += f"{_TENS.index(word) + 2}0"
+        else:
+            runs.append("")
+        tens_open = word in _TENS
+    return next((run for run in runs if len(run) == 4), None)
+
+
 class TicketService:
     """One instance per conversation, because it holds the pending draft."""
 
@@ -77,6 +109,15 @@ class TicketService:
         self._session_id = session_id
         self._draft: NewTicket | None = None
         self._draft_at = 0
+        self._question: str | None = None
+
+    @property
+    def pending(self) -> NewTicket | None:
+        return self._draft
+
+    def asked(self, question: str) -> None:
+        """Record the exact confirmation question, so approval can require all of it."""
+        self._question = question
 
     def draft(self, history: list[Said], title: str, description: str, priority: str) -> ToolResult:
         try:
@@ -84,6 +125,7 @@ class TicketService:
         except ValidationError as exc:
             return ToolResult(ok=False, message=_problem(exc))
         self._draft, self._draft_at = draft, len(history)
+        self._question = None
         return ToolResult(
             ok=True,
             message=(
@@ -99,7 +141,7 @@ class TicketService:
             )
         # Enforced in code, using what was actually said since the draft.
         problem = approval_problem(
-            history[self._draft_at :], self._draft.title, self._draft.priority
+            history[self._draft_at :], self._draft.title, self._draft.priority, self._question
         )
         if problem:
             return ToolResult(ok=False, message=f"Ticket NOT created. {problem}")

@@ -25,5 +25,13 @@ def test_search_ranks_the_right_source() -> None:
 
 def test_weak_matches_are_refused() -> None:
     kb = KnowledgeBase(load_chunks(FAQS), fake_embed)
-    assert answer_context(kb.search("orange"), 0.4).startswith("No FAQ covers this")
-    assert "[Source: Printers]" in answer_context(kb.search("printer"), 0.4)
+    assert "No FAQ covers this" in answer_context(kb.search("orange"), 0.4)
+    text = answer_context(kb.search("printer"), 0.4)
+    assert "According to the Printers article," in text and "[" not in text
+    assert "Printers लेख के अनुसार," in answer_context(kb.search("printer"), 0.4, "hi")
+
+
+def test_answer_language_is_stated() -> None:
+    kb = KnowledgeBase(load_chunks(FAQS), fake_embed)
+    assert answer_context(kb.search("printer"), 0.4, "hi").startswith("Answer entirely in Hindi")
+    assert answer_context(kb.search("orange"), 0.4, "hi").startswith("Answer entirely in Hindi")

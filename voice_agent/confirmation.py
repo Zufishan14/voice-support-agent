@@ -16,6 +16,7 @@ YES_PHRASES = ("go ahead", "create it", "do it")
 FILLER = {
     "please", "create", "it", "the", "ticket", "go", "ahead", "do", "that",
     "is", "thats", "s", "right", "thank", "you", "thanks",
+    "बना", "बनाओ", "बनाइए", "दो", "दें", "दीजिए", "कर", "करो", "कीजिए", "टिकट", "ठीक", "है",
 }
 
 
@@ -42,11 +43,13 @@ def is_yes(text: str) -> bool:
     return any(w in YES_WORDS for w in words) or any(p in joined for p in YES_PHRASES)
 
 
-def approval_problem(since_draft: list[Said], title: str, priority: str) -> str | None:
+def approval_problem(
+    since_draft: list[Said], title: str, priority: str, question: str | None = None
+) -> str | None:
     """Return None if approved, else why not.
 
     Approval needs the latest user message to be a clear yes, and the agent to
-    have said both the title and the priority before it.
+    have said the title, the priority and, when given, the whole question before it.
     """
     users = [i for i, m in enumerate(since_draft) if m.role == "user"]
     if not users:
@@ -54,10 +57,11 @@ def approval_problem(since_draft: list[Said], title: str, priority: str) -> str 
     heard = " ".join(
         " ".join(_words(m.text)) for m in since_draft[: users[-1]] if m.role == "assistant"
     )
-    if " ".join(_words(title)) not in heard or priority not in heard.split():
+    cut_off = question is not None and " ".join(_words(question)) not in heard
+    if cut_off or " ".join(_words(title)) not in heard or priority not in heard.split():
         return (
-            f"The user has not heard the draft. Say the exact title '{title}' and "
-            f"{priority} priority, then ask for a yes."
+            "The user has not heard the whole draft. Call draft_ticket again so it "
+            "is read out."
         )
     if not is_yes(since_draft[users[-1]].text):
         return "The user did not clearly say yes. Ask them to confirm."
