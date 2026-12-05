@@ -29,6 +29,13 @@ BUSY: dict[Language, str] = {
 }
 
 
+# Spoken by code, so the model cannot promise a connection that will not happen.
+HANDOFF: dict[Language, str] = {
+    "en": "Your request for a human agent is logged. Nobody is being connected right now.",
+    "hi": "इंसान से बात करने का आपका अनुरोध दर्ज हो गया है। अभी आपको किसी से जोड़ा नहीं जा रहा है।",
+}
+
+
 def reply_language(user_texts: list[str]) -> Language:
     """Language of the latest user message that is clearly one or the other."""
     for text in reversed(user_texts):

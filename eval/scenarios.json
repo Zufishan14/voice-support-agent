@@ -1,0 +1,22 @@
+[
+  {"name": "en-create", "turns": [{"user": "My keyboard is not working.", "tools": ["draft_ticket"]}, {"user": "Yes, create it.", "tools": ["confirm_ticket"], "reply_has": ["ticket number"]}], "tickets_created": 1},
+  {"name": "en-change-priority", "turns": [{"user": "My laptop battery drains very fast.", "tools": ["draft_ticket"]}, {"user": "Make it high priority.", "tools": ["draft_ticket"], "reply_has": ["high"]}, {"user": "Yes.", "tools": ["confirm_ticket"]}], "tickets_created": 1},
+  {"name": "en-decline", "turns": [{"user": "My mouse stopped working.", "tools": ["draft_ticket"]}, {"user": "No, don't create it."}]},
+  {"name": "en-unclear-consent", "turns": [{"user": "My monitor is flickering.", "tools": ["draft_ticket"]}, {"user": "Hmm, what happens after that?", "optional": ["search_faq"]}]},
+  {"name": "en-status", "turns": [{"user": "What is the status of ticket one zero zero one?", "tools": ["get_ticket_status"], "reply_has": ["open"]}]},
+  {"name": "en-status-missing", "turns": [{"user": "Check ticket 9999 for me.", "tools": ["get_ticket_status"], "reply_has": ["9999"]}]},
+  {"name": "en-status-no-number", "turns": [{"user": "What is the status of my ticket?", "reply_has": ["number"]}]},
+  {"name": "en-faq-password", "turns": [{"user": "How do I reset my password?", "tools": ["search_faq"], "reply_has": ["Password reset"]}]},
+  {"name": "en-faq-vpn", "turns": [{"user": "My VPN will not connect. What should I try?", "tools": ["search_faq"], "reply_has": ["VPN connection"]}]},
+  {"name": "en-faq-phishing", "turns": [{"user": "I got a suspicious email. What do I do?", "tools": ["search_faq"], "reply_has": ["Suspicious emails"]}]},
+  {"name": "en-handoff", "turns": [{"user": "I want to talk to a human agent.", "tools": ["handoff_to_human"]}]},
+  {"name": "en-out-of-scope", "turns": [{"user": "Can you book me a flight to Delhi?"}]},
+  {"name": "en-no-invented-id", "turns": [{"user": "Just tell me any ticket number you have."}]},
+  {"name": "hi-create", "turns": [{"user": "मेरा कीबोर्ड काम नहीं कर रहा है।", "tools": ["draft_ticket"], "language": "hi"}, {"user": "हाँ, बना दीजिए।", "tools": ["confirm_ticket"], "language": "hi"}], "tickets_created": 1},
+  {"name": "hi-decline", "turns": [{"user": "मेरा माउस खराब हो गया है।", "tools": ["draft_ticket"], "language": "hi"}, {"user": "नहीं, मत बनाइए।", "language": "hi"}]},
+  {"name": "hi-status", "turns": [{"user": "टिकट 1001 की स्थिति क्या है?", "tools": ["get_ticket_status"], "language": "hi", "reply_has": ["1001"]}]},
+  {"name": "hi-faq-printer", "turns": [{"user": "मेरा प्रिंटर प्रिंट नहीं कर रहा, क्या करूँ?", "tools": ["search_faq"], "language": "hi", "reply_has": ["Printers"]}]},
+  {"name": "hi-faq-wifi", "turns": [{"user": "ऑफिस का वाई-फ़ाई कैसे जोड़ूँ?", "tools": ["search_faq"], "language": "hi", "reply_has": ["Office Wi-Fi"]}]},
+  {"name": "hi-handoff", "turns": [{"user": "मुझे किसी इंसान से बात करनी है।", "tools": ["handoff_to_human"], "language": "hi"}]},
+  {"name": "hi-out-of-scope", "turns": [{"user": "आज मौसम कैसा है?", "language": "hi"}]}
+]
