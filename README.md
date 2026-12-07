@@ -42,7 +42,7 @@ sentence that is safe to say aloud.
 ## Run it
 
 Needs: Docker, `uv`, Node 22, and API keys for Deepgram, Groq and Sarvam
-(see `.env.example`; `.env` is never committed).
+(see `.env.example`).
 
     cp .env.example .env      # add your keys
     uv sync
