@@ -1,7 +1,6 @@
 # `docker compose up -d db livekit` starts only the infrastructure (run the agent,
 # API and web page yourself). `docker compose up --build` starts everything.
 x-python: &python
-  build: .
   image: voice-support-agent:local
   restart: unless-stopped
   # Host networking: LiveKit announces 127.0.0.1 as its media address, which a
@@ -37,6 +36,8 @@ services:
 
   agent:
     <<: *python
+    # The only service that builds the image; the API reuses it.
+    build: .
     command: python agent.py start
     env_file: .env
     depends_on:
@@ -47,6 +48,7 @@ services:
 
   api:
     <<: *python
+    pull_policy: never
     command: uvicorn voice_agent.api:create_app --factory --host 127.0.0.1 --port 8000
     # Only what the API needs; it never sees the speech or LLM keys.
     environment:
@@ -55,6 +57,7 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET in .env}
     depends_on:
       db: {condition: service_healthy}
+      agent: {condition: service_started}
 
   web:
     build: ./web

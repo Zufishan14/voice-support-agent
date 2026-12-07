@@ -47,6 +47,14 @@ def reply_language(user_texts: list[str]) -> Language:
     return "en"
 
 
+# Added to every turn by code: the model copies the language of the history
+# otherwise, so one Hindi turn would keep every later reply in Hindi.
+DIRECTIVE: dict[Language, str] = {
+    "en": "Reply to the user's latest message in English only, even if earlier turns were Hindi.",
+    "hi": "Reply to the user's latest message in Hindi, written in Devanagari.",
+}
+
+
 def created(number: int, language: Language) -> str:
     return CREATED[language].format(number=number)
 

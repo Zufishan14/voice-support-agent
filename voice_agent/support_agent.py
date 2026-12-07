@@ -7,7 +7,7 @@ from livekit.agents import Agent, RunContext, function_tool, llm
 
 from voice_agent.confirmation import Said
 from voice_agent.knowledge import KnowledgeBase, answer_context
-from voice_agent.language import HANDOFF, SPEECH_CODES, created, readback, reply_language
+from voice_agent.language import DIRECTIVE, HANDOFF, SPEECH_CODES, created, readback, reply_language
 from voice_agent.tickets import TicketService, spoken_ticket_number
 
 INSTRUCTIONS = """\
@@ -83,10 +83,12 @@ class SupportAgent(Agent):
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
     ) -> None:
-        """Set the voice's language before the reply is spoken."""
+        """Fix the reply language for this turn, in the voice and in the model."""
+        texts = _user_texts(turn_ctx.items) + [new_message.text_content or ""]
+        language = reply_language(texts)
         if self._set_speech_language:
-            texts = _user_texts(turn_ctx.items) + [new_message.text_content or ""]
-            self._set_speech_language(SPEECH_CODES[reply_language(texts)])
+            self._set_speech_language(SPEECH_CODES[language])
+        turn_ctx.add_message(role="system", content=DIRECTIVE[language])
 
     @function_tool
     async def search_faq(self, context: RunContext, query: str) -> str:

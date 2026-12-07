@@ -1,11 +1,15 @@
 # Voice support agent
 
-A real-time voice agent for a ticketing system. You talk to it in English or
-Hindi in the browser; it can open a ticket, look up a ticket's status, answer
-IT questions from a small FAQ, and log a request for a human.
+A real-time voice agent for an IT helpdesk. You talk to it in the browser, in
+English or Hindi, and it opens a ticket, looks up a ticket's status, answers
+questions from a small FAQ, or logs a request for a human — with a live
+transcript and a dashboard over every ticket it has created.
+
+**Stack:** LiveKit Agents · Deepgram · Groq · Sarvam · FastAPI · PostgreSQL ·
+Next.js · Docker Compose
 
 Everything below was run and measured on one laptop. Where something has not
-been run or is only a guess, it says so.
+been run, or is a guess, it says so.
 
 ## Architecture
 
@@ -23,8 +27,9 @@ flowchart LR
     A --> P
 ```
 
-One call = one LiveKit room = one agent session. The browser never sees an API
-key: the API signs a short-lived room token and the agent holds the provider keys.
+One call = one LiveKit room = one agent session. The browser never sees a
+provider key: the API signs a short-lived room token, and the agent worker holds
+the keys.
 
 ## What it does
 
@@ -33,39 +38,55 @@ key: the API signs a short-lived room token and the agent holds the provider key
 | `draft_ticket` | Saves a draft, then **code** reads it back and asks for confirmation |
 | `confirm_ticket` | Creates the ticket only if the user clearly said yes after hearing the whole question; **code** then announces the number |
 | `get_ticket_status` | Looks up a ticket by number |
-| `search_faq` | Searches 12 made-up FAQ articles and answers from them, naming the article |
-| `handoff_to_human` | Logs the request. **Code** says nobody is being connected, because nothing is |
+| `search_faq` | Searches 12 sample FAQ articles and answers from them, naming the article |
+| `handoff_to_human` | Logs the request and the reason. **Code** says nobody is being connected, because nothing is |
 
 All tool inputs and outputs are Pydantic models. Every failure returns a
 sentence that is safe to say aloud.
 
+### Web UI
+
+- **Talk** — one microphone button that reacts to the audio level while you and
+  the agent speak, the live transcript underneath, and the newest tickets
+  appearing as they are created.
+- **Tickets** — totals, open and high-priority counts, calls and handoffs;
+  tickets per day and a priority breakdown; a searchable, sortable table with a
+  detail panel. It polls the API every few seconds, so a ticket created by
+  voice shows up without a reload.
+
 ## Run it
 
-Needs: Docker, `uv`, Node 22, and API keys for Deepgram, Groq and Sarvam
-(see `.env.example`; `.env` is never committed).
+Needs API keys for Deepgram, Groq and Sarvam. Copy `.env.example` to `.env` and
+fill them in; `.env` is never committed.
+
+**One command (Linux):**
 
     cp .env.example .env      # add your keys
+    docker compose up -d --build
+
+Five services come up: Postgres, a LiveKit dev server, the agent worker, the API
+and the web UI. The agent takes about 15 seconds to load its models; wait for
+`registered worker` in `docker compose logs agent`. Then open
+http://localhost:3000.
+
+The agent and API use the host network, because the LiveKit dev server
+announces `127.0.0.1` as its media address and a container on its own network
+cannot reach that. Host networking is a Linux feature, so this path is
+Linux-only.
+
+**Separate processes (any OS):**
+
     uv sync
     docker compose up -d db livekit
-    uv run pytest             # 63 tests
+    uv run pytest
     uv run python agent.py dev                                          # terminal 1
     uv run uvicorn voice_agent.api:create_app --factory --port 8000     # terminal 2
     cd web && npm install && npm run dev                                # terminal 3
 
-Open http://localhost:3000 and tap the round microphone button. Use headphones, or the
-agent can hear itself.
+Use headphones, or the agent hears itself.
 
-Without a microphone: `uv run python -m scripts.chat_text` (typed chat that
-prints each tool call; uses no speech credits).
-
-One-command Docker setup (Linux only; stop the three processes above first):
-
-    docker compose up --build
-
-This is written and the compose file validates, but **I have not verified a
-full run yet**. The agent and API use the host network because LiveKit
-announces `127.0.0.1` as its media address, which a container on its own
-network cannot reach.
+Without a microphone: `uv run python -m scripts.chat_text` — a typed chat that
+prints each tool call and spends no speech credits.
 
 ## Provider choices
 
@@ -81,13 +102,38 @@ swapping one means writing one function.
 
 Sarvam is the one component that is not free after its starting credit.
 
+## Design decisions
+
+- **Consent is enforced in code.** An early voice test created a ticket nobody
+  confirmed, and the model once claimed a refused ticket was created. Now a
+  ticket needs (1) the read-back question fully heard, and (2) the latest user
+  message to be a clear yes. A false "no" costs one more question; a false
+  "yes" creates a ticket nobody asked for.
+- **Important sentences are spoken by code**, not written by the model: the
+  read-back, the new ticket number and the handoff notice. The model cannot
+  reword or skip them. The ticket number is also not interruptible.
+- **Spoken ticket numbers are read from the user's words.** The model sent
+  "106" for "one zero one six".
+- **Reply language is decided from the script of the user's latest message.**
+  The voice's language is switched before the reply is spoken, and the same
+  decision is given to the model as an instruction on every turn — without it,
+  the model copied the language of the conversation so far and stayed in Hindi
+  after one Hindi turn.
+- **Models load before any call** (`prewarm`). Loading inside a call once froze
+  the event loop for 37.8 s.
+- **FAQ search is in memory** (12 articles, local multilingual embeddings,
+  cosine similarity). Simple and fast: about 15-25 ms per search.
+- **The UI reads the same API a human agent would.** Tickets created by voice
+  and tickets read by the dashboard go through one FastAPI service over one
+  Postgres schema, not a second path for the demo.
+
 ## Measured results
 
 ### Voice latency
 
-Source: `logs/latency.jsonl`, 39 voice turns from 9 quiet sessions with the
-final LLM (Groq). Time is from the user stopping to the agent's first audio.
-Percentiles use nearest rank.
+39 voice turns from 9 quiet sessions with the final LLM (Groq), logged to
+`logs/latency.jsonl` (local only — call logs are not committed). Time is from
+the user stopping to the agent's first audio. Percentiles use nearest rank.
 
 | Set | Turns | p50 | p95 |
 |---|---|---|---|
@@ -101,8 +147,8 @@ Read these carefully:
 - The tail (up to 5.7 s) came from Groq rate-limit retries, not from the models.
 - **Sentences spoken by code (read-back, ticket number, handoff) are not in
   this table.** The timer only measured replies the LLM wrote. A derived
-  measurement for them has since been added to `voice_agent/latency.py` but I
-  have not yet checked it against a real call.
+  measurement for them is in `voice_agent/latency.py` but has not yet been
+  checked against a real call.
 - Two earlier sessions were left out: a 4-turn Gemini run (p50 4,249 ms,
   p95 6,513 ms) and a 17-turn run where background speech kept interrupting the
   agent (13 interrupted turns), which is not a fair sample.
@@ -112,9 +158,9 @@ Read these carefully:
 
 ### Typed evaluation (tool calls and replies)
 
-`uv run python -m scripts.run_eval` runs scripted conversations through the
-real LLM with an in-memory ticket store, then scores each turn in code. Typed
-input skips speech recognition, so these numbers do **not** cover mishearing.
+`uv run python -m scripts.run_eval` runs scripted conversations through the real
+LLM with an in-memory ticket store, then scores each turn in code. Typed input
+skips speech recognition, so these numbers do **not** cover mishearing.
 
 20 conversations (13 English, 7 Hindi), 27 turns, after the fixes below:
 
@@ -157,51 +203,34 @@ The threshold was chosen on the same questions, so treat this as optimistic.
 
 ### Tested by voice
 
-Verified in a real call through the web page: FAQ answer naming its source;
-draft, read-back, "yes", spoken ticket number (tickets 1027 and 1028); a Hindi
-conversation; an "Uh-huh." after the read-back did **not** create a ticket;
+Verified in real calls through the web page: an FAQ answer naming its source;
+draft, read-back, "yes", spoken ticket number; a Hindi conversation; switching
+to Hindi mid-call; an "Uh-huh." after the read-back did **not** create a ticket;
 leaving mid read-back created nothing.
 
-## Design decisions
+## Limitations
 
-- **Consent is enforced in code.** An early voice test created a ticket nobody
-  confirmed, and the model once claimed a refused ticket was created. Now a
-  ticket needs (1) the read-back question fully heard, and (2) the latest user
-  message to be a clear yes. A false "no" costs one more question; a false
-  "yes" creates a ticket nobody asked for.
-- **Important sentences are spoken by code**, not written by the model: the
-  read-back, the new ticket number and the handoff notice. The model cannot
-  reword or skip them. The ticket number is also not interruptible.
-- **Spoken ticket numbers are read from the user's words.** The model sent
-  "106" for "one zero one six".
-- **Reply language follows the script of the user's last message**, and the
-  voice's language is switched before the reply is spoken.
-- **Models load before any call** (`prewarm`). Loading inside a call once froze
-  the event loop for 37.8 s.
-- **FAQ search is in memory** (12 articles, local multilingual embeddings,
-  cosine similarity). It is simple and fast (about 15-25 ms per search).
-- **Provider interface:** LiveKit's own STT/LLM/TTS types, built in one module.
-
-## Limitations and what I'd do at scale
-
-Limitations today:
 - No login. The token endpoint is open and the ticket list shows every ticket,
   so run it locally only. Dev LiveKit keys are public values.
-- A handoff is only recorded; no human is connected.
-- Groq's free limit of 8,000 tokens a minute is easy to hit; the agent then
-  says it is busy.
+- A handoff is recorded, not connected. The reason is stored and shown on the
+  dashboard; wiring it to a real agent queue is the next feature.
+- Groq's free limit of 8,000 tokens a minute is easy to hit; the agent then says
+  it is busy.
 - Speech recognition mishears ticket numbers. Hindi typed in Latin letters is
   treated as English. The greeting is always English.
+- Asked for a status without a number, the model sometimes supplies one from
+  earlier in the conversation instead of asking. It should ask every time.
 - Barge-in uses VAD only: LiveKit's adaptive interruption model returned a 401
   against my local server and the SDK fell back. I did not tune interruption
-  timing. A pause mid-sentence can end a turn early.
+  timing, so a pause mid-sentence can end a turn early.
 - Occasionally a reply is doubled or missing a space; cause not found.
-- `docker compose up --build` is Linux-only and not yet verified.
+- The one-command Docker path needs host networking, so Linux only.
 - Test sets are small and written by me. No listening test of voice quality.
 
-At scale I would:
-- Run many agent workers behind LiveKit's dispatch, with per-call timeouts and
-  a spend cap; put the LLM behind a paid tier or a queue to avoid rate limits.
+## What I would do at scale
+
+- Run many agent workers behind LiveKit's dispatch, with per-call timeouts and a
+  spend cap; put the LLM on a paid tier or behind a queue to avoid rate limits.
 - Add authentication, per-user ticket scoping and a rate-limited token endpoint.
 - Move FAQ vectors to pgvector, and add reranking once there are hundreds of
   articles.
@@ -209,15 +238,16 @@ At scale I would:
   there are costly.
 - Build the evaluation from real call recordings, run each case several times
   (the model varies), and add human or model review of replies.
-- Add tracing and per-stage latency dashboards, and alerting on the busy path.
+- Add tracing and per-stage latency dashboards, with alerting on the busy path.
 
 ## Project layout
 
     agent.py                  agent entrypoint (LiveKit worker)
     voice_agent/              support_agent, tickets, confirmation, language,
                               knowledge, latency, evaluation, providers, db, api
-    web/                      Next.js UI
+    web/                      Next.js UI (Talk and Tickets pages)
     faqs/                     12 sample articles
     eval/scenarios.json       scripted conversations; results*.md are outputs
     scripts/                  chat_text, run_eval, check_retrieval, bench_llm
-    tests/                    pytest
+    tests/                    pytest: tools, consent guards, language, retrieval,
+                              latency maths, API and the eval scorer

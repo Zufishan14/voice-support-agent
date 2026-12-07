@@ -36,3 +36,10 @@ def test_clear_yes(text: str) -> None:
 @pytest.mark.parametrize("text", ["नहीं", "मत बनाओ", "हाँ नहीं", "बना दो क्या", "ठीक है"])
 def test_not_a_clear_yes(text: str) -> None:
     assert not is_yes(text)
+
+
+def test_every_language_has_a_directive() -> None:
+    from voice_agent.language import DIRECTIVE
+
+    assert DIRECTIVE["en"].startswith("Reply") and "English" in DIRECTIVE["en"]
+    assert "Devanagari" in DIRECTIVE["hi"]
