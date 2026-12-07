@@ -1,128 +1,223 @@
 # Voice support agent
 
-Status: Phase 1 runs locally. Phase 2 (ticket tools) works in typed chat and a quiet voice test.
+A real-time voice agent for a ticketing system. You talk to it in English or
+Hindi in the browser; it can open a ticket, look up a ticket's status, answer
+IT questions from a small FAQ, and log a request for a human.
 
-    microphone -> VAD -> Deepgram STT -> Groq -> Sarvam TTS -> speaker
+Everything below was run and measured on one laptop. Where something has not
+been run or is only a guess, it says so.
 
-## FAQ search
+## Architecture
 
-`faqs/*.md` is made-up sample content. Each `##` section is one chunk, embedded
-locally and ranked by cosine similarity in memory. Check retrieval with
-`uv run python -m scripts.check_retrieval`.
+```mermaid
+flowchart LR
+    B["Browser<br/>Next.js + LiveKit components"] -- "POST /api/token, GET /api/tickets" --> A["FastAPI"]
+    B <-- "WebRTC audio + transcript" --> L["LiveKit server"]
+    L <--> W2
+    subgraph W2 ["Agent worker"]
+        direction LR
+        V["Silero VAD"] --> S["Deepgram nova-3<br/>STT, en + hi"] --> M["Groq gpt-oss-120b<br/>LLM + tools"] --> T["Sarvam bulbul:v3<br/>TTS"]
+        M <--> K["FAQ search<br/>local embeddings"]
+    end
+    W2 --> P[("Postgres<br/>tickets, handoffs,<br/>transcripts")]
+    A --> P
+```
 
-Measured on 15 labelled questions (12 English, 3 Hindi) and 4 unrelated ones:
+One call = one LiveKit room = one agent session. The browser never sees an API
+key: the API signs a short-lived room token and the agent holds the provider keys.
 
-- Top-1 source correct: 13/15.
-- Lowest correct score 0.26, highest unrelated score 0.25, so no threshold
-  separates them with a useful margin.
-- At the chosen threshold of 0.3: 11/15 get the right source, 4/4 unrelated
-  are rejected, and one wrong source (two-factor matched to password reset)
-  still passes.
+## What it does
 
-The threshold was picked on these same questions, so treat the numbers as
-optimistic. The LLM is a second filter: it is told to say it doesn't know when
-the passages don't answer the question.
+| Tool | Behaviour |
+|---|---|
+| `draft_ticket` | Saves a draft, then **code** reads it back and asks for confirmation |
+| `confirm_ticket` | Creates the ticket only if the user clearly said yes after hearing the whole question; **code** then announces the number |
+| `get_ticket_status` | Looks up a ticket by number |
+| `search_faq` | Searches 12 made-up FAQ articles and answers from them, naming the article |
+| `handoff_to_human` | Logs the request. **Code** says nobody is being connected, because nothing is |
 
-## Hindi and English
+All tool inputs and outputs are Pydantic models. Every failure returns a
+sentence that is safe to say aloud.
 
-The reply language follows the script of the user's latest message. The ticket
-confirmation question is fixed text spoken by code, so the model cannot reword
-it. Limits: Hindi typed in Latin letters is treated as English, the greeting is
-always English, and the yes/no check uses a hand-written word list.
+## Run it
 
-## Guards in code
+Needs: Docker, `uv`, Node 22, and API keys for Deepgram, Groq and Sarvam
+(see `.env.example`; `.env` is never committed).
 
-- The confirmation question and the new ticket number are fixed sentences spoken
-  by code. A ticket needs a clear yes after the whole question was heard.
-- Spoken ticket numbers are read from the user's words, because the model has
-  dropped digits.
-- If the language model fails (for example a rate limit), the agent says it is
-  busy.
-
-## Known gaps
-
-- Not yet tested by voice: refusing a "yes" that interrupts the question, the
-  spoken ticket number announcement, the busy message, and background noise.
-- Groq's free limit of 8,000 tokens per minute was hit during a voice test.
-- Replies have occasionally been repeated within one message; cause unknown.
-- Speech recognition has misheard ticket numbers.
-- The latency tracker does not time the sentences spoken by code.
-
-## Run
-
-    cp .env.example .env    # then add Deepgram, Groq and Sarvam keys
+    cp .env.example .env      # add your keys
     uv sync
-    docker compose up -d db
-    uv run pytest
-    uv run python -m scripts.chat_text    # typed chat, shows tool calls
-    uv run agent.py console
+    docker compose up -d db livekit
+    uv run pytest             # 63 tests
+    uv run python agent.py dev                                          # terminal 1
+    uv run uvicorn voice_agent.api:create_app --factory --port 8000     # terminal 2
+    cd web && npm install && npm run dev                                # terminal 3
 
-Use headphones, or the agent may hear itself. Press Ctrl+C to stop.
-Per-turn latency is printed and appended to `logs/latency.jsonl`.
+Open http://localhost:3000 and click **Start call**. Use headphones, or the
+agent can hear itself.
 
-## Phase 1 measurements (3 Dec 2026, console mode)
+Without a microphone: `uv run python -m scripts.chat_text` (typed chat that
+prints each tool call; uses no speech credits).
 
-### First run: Gemini 3.5 Flash-Lite
+One-command Docker setup (Linux only; stop the three processes above first):
 
-| Turn | Language | End-to-end | End-of-turn | LLM first token | TTS first audio |
-|---|---|---|---|---|---|
-| 1 | English | 2037 ms | 577 ms | 1295 ms | 194 ms |
-| 2 | Hindi | 5449 ms | 2398 ms | 2714 ms | 200 ms |
-| 3 | English | 6513 ms | 577 ms | 4573 ms | 1340 ms |
-| 4 | English | 4250 ms | 577 ms | 3503 ms | 203 ms |
+    docker compose up --build
 
-p50 4250 ms, p95 6513 ms (nearest rank). Four turns is too few to be a
-benchmark. LLM first token was the largest part of every turn except that
-turn 2 also lost 2.4 s waiting for the transcript. Causes not yet known.
+This is written and the compose file validates, but **I have not verified a
+full run yet**. The agent and API use the host network because LiveKit
+announces `127.0.0.1` as its media address, which a container on its own
+network cannot reach.
 
-### Isolating the LLM (time to first token, 5 runs each, tiny prompt)
+## Provider choices
 
-| Model | Median | Worst |
-|---|---|---|
-| Gemini 3.5 Flash-Lite | 4943 ms | 8276 ms |
-| Groq gpt-oss-120b | 431 ms | 539 ms |
-| Groq gpt-oss-20b | 406 ms | 524 ms |
+Each provider sits behind a small builder in `voice_agent/providers.py`, so
+swapping one means writing one function.
 
-### Second run: Groq gpt-oss-120b
-
-| Turn | End-to-end | End-of-turn | LLM first token | TTS first audio |
+| Stage | Chosen | Why | Cost / limit | Not evaluated |
 |---|---|---|---|---|
-| 1 | 961 ms | 577 ms | 270 ms | 196 ms |
-| 2 | 1383 ms | 577 ms | 463 ms | 193 ms |
-| 3 (interrupted) | 1258 ms | 576 ms | 467 ms | 195 ms |
-| 4 | 1192 ms | 577 ms | 466 ms | 204 ms |
-| 5 | 1272 ms | 577 ms | 473 ms | 195 ms |
-| 6 | 1575 ms | 790 ms | 481 ms | 195 ms |
+| STT | Deepgram nova-3, `language="multi"` | One stream handles English and Hindi | Free credit | Other STT models |
+| LLM | Groq `gpt-oss-120b` | Time to first token 431 ms median vs 4,943 ms for Gemini 3.5 Flash-Lite (5 runs each, tiny prompt) | Free tier: 8,000 tokens/minute, hit during testing | Other Groq models beyond `gpt-oss-20b` (406 ms) |
+| TTS | Sarvam `bulbul:v3`, voice "priya" | Supports `hi-IN` and `en-IN`; language can change mid-call | Paid credits: about Rs 3 per 1,000 characters when I checked | Voice naturalness, never rated by listeners |
+| VAD / turns | Silero VAD, turn detection "vad" | Local and free | none | LiveKit's semantic turn detector |
 
-p50 1258 ms, p95 1575 ms. Six English turns; not the same questions as the
-first run, so treat the comparison as indicative.
+Sarvam is the one component that is not free after its starting credit.
 
-## Known issues
+## Measured results
 
-- A pause mid-sentence can end the user's turn too early.
-- Off-topic refusal is only a prompt instruction, not yet tested.
-- No authentication: anyone can look up any ticket number.
+### Voice latency
+
+Source: `logs/latency.jsonl`, 39 voice turns from 9 quiet sessions with the
+final LLM (Groq). Time is from the user stopping to the agent's first audio.
+Percentiles use nearest rank.
+
+| Set | Turns | p50 | p95 |
+|---|---|---|---|
+| All 39 turns | 39 | 1,720 ms | 5,129 ms |
+| Without interrupted turns | 27 | 1,629 ms | 3,079 ms |
+
+Median of each stage: end-of-turn wait 576 ms, final transcript 482 ms, LLM
+first token 450 ms, TTS first audio 193 ms.
+
+Read these carefully:
+- The tail (up to 5.7 s) came from Groq rate-limit retries, not from the models.
+- **Sentences spoken by code (read-back, ticket number, handoff) are not in
+  this table.** The timer only measured replies the LLM wrote. A derived
+  measurement for them has since been added to `voice_agent/latency.py` but I
+  have not yet checked it against a real call.
+- Two earlier sessions were left out: a 4-turn Gemini run (p50 4,249 ms,
+  p95 6,513 ms) and a 17-turn run where background speech kept interrupting the
+  agent (13 interrupted turns), which is not a fair sample.
+- Small samples, one speaker, one machine, one network.
+- Turns that call a tool need two LLM round trips; that is probably why they are
+  slower, but I have not split the log by turn type.
+
+### Typed evaluation (tool calls and replies)
+
+`uv run python -m scripts.run_eval` runs scripted conversations through the
+real LLM with an in-memory ticket store, then scores each turn in code. Typed
+input skips speech recognition, so these numbers do **not** cover mishearing.
+
+20 conversations (13 English, 7 Hindi), 27 turns, after the fixes below:
+
+| Check | English | Hindi | All |
+|---|---|---|---|
+| Correct tools called, in order | 18/18 | 9/9 | 27/27 |
+| Reply language correct (by script) | 18/18 | 9/9 | 27/27 |
+| Required content present, no false claims | 18/18 | 8/9 | 26/27 |
+| Conversations with the wrong number of tickets created | 0 of 20 | | |
+
+The one content miss was a bug in my scorer (it did not treat a non-breaking
+hyphen as a hyphen); the conversation passed when rerun alone. The first run
+(`eval/results-baseline.md`) scored 26/27 too, but reading the replies showed a
+Hindi sentence promising "we will connect you to a human", which nothing does.
+My banned-phrase list was English only, so it passed. Fixes: the handoff
+sentence is now spoken by code in both languages, and the scorer checks Hindi
+phrases.
+
+Limits of this evaluation:
+- I wrote the 20 conversations and then tuned the prompt against them, so the
+  second run is not an independent test.
+- Two conversations that switch language mid-call were added after a voice test
+  showed a Hindi reply to an English sentence. They are in `eval/scenarios.json`
+  and have not been scored here yet.
+- Replies are checked for tools, language and a few required words, not for
+  being fully correct. Known wrong: one Hindi FAQ reply says the printer
+  "has paper and shows no error" instead of telling the user to check.
+
+### FAQ retrieval
+
+15 labelled questions (12 English, 3 Hindi) and 4 unrelated ones
+(`scripts/check_retrieval.py`):
+- Top-1 source correct: 13/15.
+- At the chosen score threshold of 0.3: 11/15 get the right source, 4/4
+  unrelated questions are rejected, and one wrong match still passes
+  (two-factor question matched to password reset, score 0.53).
+- No threshold separates all of them (lowest correct 0.26, highest unrelated 0.25).
+
+The threshold was chosen on the same questions, so treat this as optimistic.
+
+### Tested by voice
+
+Verified in a real call through the web page: FAQ answer naming its source;
+draft, read-back, "yes", spoken ticket number (tickets 1027 and 1028); a Hindi
+conversation; an "Uh-huh." after the read-back did **not** create a ticket;
+leaving mid read-back created nothing.
+
+## Design decisions
+
+- **Consent is enforced in code.** An early voice test created a ticket nobody
+  confirmed, and the model once claimed a refused ticket was created. Now a
+  ticket needs (1) the read-back question fully heard, and (2) the latest user
+  message to be a clear yes. A false "no" costs one more question; a false
+  "yes" creates a ticket nobody asked for.
+- **Important sentences are spoken by code**, not written by the model: the
+  read-back, the new ticket number and the handoff notice. The model cannot
+  reword or skip them. The ticket number is also not interruptible.
+- **Spoken ticket numbers are read from the user's words.** The model sent
+  "106" for "one zero one six".
+- **Reply language follows the script of the user's last message**, and the
+  voice's language is switched before the reply is spoken.
+- **Models load before any call** (`prewarm`). Loading inside a call once froze
+  the event loop for 37.8 s.
+- **FAQ search is in memory** (12 articles, local multilingual embeddings,
+  cosine similarity). It is simple and fast (about 15-25 ms per search).
+- **Provider interface:** LiveKit's own STT/LLM/TTS types, built in one module.
+
+## Limitations and what I'd do at scale
+
+Limitations today:
+- No login. The token endpoint is open and the ticket list shows every ticket,
+  so run it locally only. Dev LiveKit keys are public values.
 - A handoff is only recorded; no human is connected.
-- Seen in testing: the model told the user it was transferring them (prompt
-  changed, needs re-test), and answered a repeat status question from memory
-  (same).
-- Seen once: the model called a non-existent tool `hand-off`. Groq rejected it
-  and the automatic retry succeeded, at the cost of extra delay.
-- Replies are English only.
-- Voice test: a ticket was created without consent. A pause split one
-  sentence and the second half counted as the confirmation. The code now
-  requires the agent to have said the title and priority, then a clear yes.
-- Typed test: the model wrote the user's "yes" itself, claimed a refused
-  ticket was created, and once produced garbled output. Not yet re-tested.
-- Voice tool session: 4 turns, p50 2314 ms, p95 5129 ms. Transcript delay was
-  1.3-3.8 s against about 0.4 s earlier; cause unknown.
+- Groq's free limit of 8,000 tokens a minute is easy to hit; the agent then
+  says it is busy.
+- Speech recognition mishears ticket numbers. Hindi typed in Latin letters is
+  treated as English. The greeting is always English.
+- Barge-in uses VAD only: LiveKit's adaptive interruption model returned a 401
+  against my local server and the SDK fell back. I did not tune interruption
+  timing. A pause mid-sentence can end a turn early.
+- Occasionally a reply is doubled or missing a space; cause not found.
+- `docker compose up --build` is Linux-only and not yet verified.
+- Test sets are small and written by me. No listening test of voice quality.
 
-## Phase 2 voice re-test (3 Dec 2026)
+At scale I would:
+- Run many agent workers behind LiveKit's dispatch, with per-call timeouts and
+  a spend cap; put the LLM behind a paid tier or a queue to avoid rate limits.
+- Add authentication, per-user ticket scoping and a rate-limited token endpoint.
+- Move FAQ vectors to pgvector, and add reranking once there are hundreds of
+  articles.
+- Read ticket numbers back digit by digit for confirmation, since ASR errors
+  there are costly.
+- Build the evaluation from real call recordings, run each case several times
+  (the model varies), and add human or model review of replies.
+- Add tracing and per-stage latency dashboards, and alerting on the busy path.
 
-A ticket was drafted, read back, confirmed by voice and created. 5 turns,
-end-to-end p50 1203 ms, p95 3079 ms (the slowest turn created the ticket).
+## Project layout
 
-A second run picked up background speech: the agent treated it as the user,
-interrupted itself repeatedly and recorded handoffs nobody asked for. It did
-not create a ticket. Open items: noise handling and turn detection (Phase 4).
-The handoff prompt was tightened afterwards and has not been re-tested.
+    agent.py                  agent entrypoint (LiveKit worker)
+    voice_agent/              support_agent, tickets, confirmation, language,
+                              knowledge, latency, evaluation, providers, db, api
+    web/                      Next.js UI
+    faqs/                     12 sample articles
+    eval/scenarios.json       scripted conversations; results*.md are outputs
+    scripts/                  chat_text, run_eval, check_retrieval, bench_llm
+    tests/                    pytest

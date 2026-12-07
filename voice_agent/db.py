@@ -64,6 +64,11 @@ class PostgresRepository:
         row = await pool.fetchrow("SELECT * FROM tickets WHERE id = $1", ticket_id)
         return Ticket(**dict(row)) if row else None
 
+    async def list_tickets(self, limit: int) -> list[Ticket]:
+        pool = await self._get_pool()
+        rows = await pool.fetch("SELECT * FROM tickets ORDER BY id DESC LIMIT $1", limit)
+        return [Ticket(**dict(row)) for row in rows]
+
     async def add_handoff(self, session_id: str, reason: str) -> None:
         pool = await self._get_pool()
         await pool.execute(

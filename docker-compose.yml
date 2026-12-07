@@ -1,3 +1,13 @@
+# `docker compose up -d db livekit` starts only the infrastructure (run the agent,
+# API and web page yourself). `docker compose up --build` starts everything.
+x-python: &python
+  build: .
+  image: voice-support-agent:local
+  restart: unless-stopped
+  # Host networking: LiveKit announces 127.0.0.1 as its media address, which a
+  # container on its own network could not reach. Linux only.
+  network_mode: host
+
 services:
   db:
     image: postgres:17-alpine
@@ -15,5 +25,45 @@ services:
       interval: 3s
       retries: 10
 
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    # Dev mode uses the public key "devkey" and secret "secret". Local use only,
+    # so every port is bound to this machine.
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:7882:7882/udp"
+
+  agent:
+    <<: *python
+    command: python agent.py start
+    env_file: .env
+    depends_on:
+      db: {condition: service_healthy}
+      livekit: {condition: service_started}
+    volumes:
+      - models:/app/.models
+
+  api:
+    <<: *python
+    command: uvicorn voice_agent.api:create_app --factory --host 127.0.0.1 --port 8000
+    # Only what the API needs; it never sees the speech or LLM keys.
+    environment:
+      LIVEKIT_URL: ${LIVEKIT_URL:?Set LIVEKIT_URL in .env}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in .env}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET in .env}
+    depends_on:
+      db: {condition: service_healthy}
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
 volumes:
   pgdata:
+  models:

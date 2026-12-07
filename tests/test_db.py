@@ -24,6 +24,7 @@ def test_round_trip() -> None:
             pytest.skip("Postgres is not running")
         assert created.id >= 1001
         assert await repo.get_ticket(created.id) == created
+        assert created in await repo.list_tickets(5)
         assert await repo.get_ticket(2_147_483_647) is None
         # Leave no test data behind.
         pool = await repo._get_pool()

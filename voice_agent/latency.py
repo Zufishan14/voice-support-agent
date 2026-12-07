@@ -4,6 +4,8 @@ import math
 from collections.abc import Mapping
 from pathlib import Path
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -17,12 +19,16 @@ class TurnLatency(BaseModel):
     tts_ttfb: float | None = None
     e2e: float
     interrupted: bool = False
+    # "derived": LiveKit gave no e2e_latency (replies spoken by code with
+    # session.say), so it is the agent's first-audio time minus the user's stop time.
+    source: Literal["reported", "derived"] = "reported"
 
     def line(self) -> str:
         def ms(value: float | None) -> str:
             return "n/a" if value is None else f"{value * 1000:.0f}ms"
 
         flag = " (interrupted)" if self.interrupted else ""
+        flag += " (derived)" if self.source == "derived" else ""
         return (
             f"[turn {self.turn}] end-to-end {ms(self.e2e)} | "
             f"transcript {ms(self.transcription_delay)}, "
@@ -30,6 +36,10 @@ class TurnLatency(BaseModel):
             f"LLM first token {ms(self.llm_ttft)}, "
             f"TTS first audio {ms(self.tts_ttfb)}{flag}"
         )
+
+
+# LiveKit has been seen reporting stop times after start times; drop those turns.
+MAX_PLAUSIBLE = 30.0
 
 
 def percentile(values: list[float], pct: float) -> float:
@@ -56,7 +66,12 @@ class LatencyTracker:
             self._user = dict(metrics)
             return None
         # The greeting has no user turn before it, so it has no e2e latency.
-        if role != "assistant" or metrics.get("e2e_latency") is None:
+        if role != "assistant":
+            return None
+        e2e, source = metrics.get("e2e_latency"), "reported"
+        if e2e is None:
+            e2e, source = self._derived(metrics), "derived"
+        if e2e is None:
             return None
 
         turn = TurnLatency(
@@ -65,8 +80,9 @@ class LatencyTracker:
             end_of_turn_delay=self._user.get("end_of_turn_delay"),
             llm_ttft=metrics.get("llm_node_ttft"),
             tts_ttfb=metrics.get("tts_node_ttfb"),
-            e2e=metrics["e2e_latency"],
+            e2e=e2e,
             interrupted=interrupted,
+            source=source,
         )
         self._user = {}
         self.turns.append(turn)
@@ -75,6 +91,15 @@ class LatencyTracker:
             with self._log_path.open("a", encoding="utf-8") as handle:
                 handle.write(turn.model_dump_json() + "\n")
         return turn
+
+    def _derived(self, metrics: Mapping[str, float]) -> float | None:
+        """For replies spoken by code. Needs both timestamps; skips impossible values."""
+        stopped = self._user.get("stopped_speaking_at")
+        started = metrics.get("started_speaking_at")
+        if stopped is None or started is None:
+            return None
+        value = started - stopped
+        return value if 0 <= value <= MAX_PLAUSIBLE else None
 
     def summary(self) -> str:
         if not self.turns:

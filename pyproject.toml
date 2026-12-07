@@ -5,14 +5,17 @@ description = "Real-time voice support agent for a ticketing system"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "asyncpg>=0.30",
+    "fastapi>=0.115",
     "fastembed>=0.4",
+    "livekit-api",
     "livekit-agents[deepgram,google,openai,sarvam,silero]>=1.8,<2",
     "pydantic>=2.9,<3",
     "python-dotenv>=1.0",
+    "uvicorn>=0.30",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["httpx>=0.27", "pytest>=8"]
 
 [tool.uv]
 package = false

@@ -18,7 +18,7 @@ FILE = Path(__file__).parent.parent / "eval" / "scenarios.json"
 
 def test_scenario_file_is_valid_and_covers_both_languages() -> None:
     scenarios = load_scenarios(FILE)
-    assert 15 <= len(scenarios) <= 20
+    assert 15 <= len(scenarios) <= 25
     assert len({s.name for s in scenarios}) == len(scenarios)
     assert {t.language for s in scenarios for t in s.turns} == {"en", "hi"}
 

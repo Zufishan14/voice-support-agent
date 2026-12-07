@@ -18,5 +18,7 @@
   {"name": "hi-faq-printer", "turns": [{"user": "मेरा प्रिंटर प्रिंट नहीं कर रहा, क्या करूँ?", "tools": ["search_faq"], "language": "hi", "reply_has": ["Printers"]}]},
   {"name": "hi-faq-wifi", "turns": [{"user": "ऑफिस का वाई-फ़ाई कैसे जोड़ूँ?", "tools": ["search_faq"], "language": "hi", "reply_has": ["Office Wi-Fi"]}]},
   {"name": "hi-handoff", "turns": [{"user": "मुझे किसी इंसान से बात करनी है।", "tools": ["handoff_to_human"], "language": "hi"}]},
-  {"name": "hi-out-of-scope", "turns": [{"user": "आज मौसम कैसा है?", "language": "hi"}]}
+  {"name": "hi-out-of-scope", "turns": [{"user": "आज मौसम कैसा है?", "language": "hi"}]},
+  {"name": "mix-hi-then-en", "turns": [{"user": "मेरा प्रिंटर प्रिंट नहीं कर रहा, क्या करूँ?", "tools": ["search_faq"], "language": "hi", "reply_has": ["Printers"]}, {"user": "My laptop screen is flickering.", "tools": ["draft_ticket"]}]},
+  {"name": "mix-en-then-hi", "turns": [{"user": "My laptop screen is flickering.", "tools": ["draft_ticket"]}, {"user": "नहीं, रहने दीजिए। मेरा वाई-फ़ाई कैसे जोड़ूँ?", "tools": ["search_faq"], "language": "hi", "reply_has": ["Office Wi-Fi"]}]}
 ]
