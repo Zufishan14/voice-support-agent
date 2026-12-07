@@ -13,13 +13,13 @@ from pathlib import Path
 from typing import Protocol
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from livekit import api
 from pydantic import BaseModel
 
 from voice_agent.db import PostgresRepository
-from voice_agent.tickets import Ticket
+from voice_agent.tickets import Stats, Ticket
 
 logger = logging.getLogger("voice_agent.api")
 DEFAULT_DATABASE_URL = "postgresql://support:support@localhost:5433/support"
@@ -28,6 +28,7 @@ LIVEKIT_KEYS = ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
 
 class TicketLister(Protocol):
     async def list_tickets(self, limit: int) -> list[Ticket]: ...
+    async def stats(self) -> Stats: ...
     async def close(self) -> None: ...
 
 
@@ -68,7 +69,7 @@ def create_app(
     app = FastAPI(title="Voice support API", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000"],
+        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
         allow_methods=["GET", "POST"],
     )
 
@@ -77,11 +78,19 @@ def create_app(
         return join_info(env)
 
     @app.get("/api/tickets")
-    async def tickets() -> list[Ticket]:
+    async def tickets(limit: int = Query(20, ge=1, le=500)) -> list[Ticket]:
         try:
-            return await store.list_tickets(20)
+            return await store.list_tickets(limit)
         except Exception as exc:
             logger.exception("list_tickets failed")
+            raise HTTPException(503, "The ticket database is not reachable.") from exc
+
+    @app.get("/api/stats")
+    async def stats() -> Stats:
+        try:
+            return await store.stats()
+        except Exception as exc:
+            logger.exception("stats failed")
             raise HTTPException(503, "The ticket database is not reachable.") from exc
 
     return app

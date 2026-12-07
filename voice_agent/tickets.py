@@ -6,7 +6,7 @@ agent never has to improvise around a failure.
 
 import logging
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -31,6 +31,23 @@ class Ticket(NewTicket):
     id: int
     status: str
     created_at: datetime
+
+
+class DayCount(BaseModel):
+    day: date
+    count: int
+
+
+class Stats(BaseModel):
+    """Numbers for the dashboard. Days are UTC dates, oldest first."""
+
+    total: int
+    by_status: dict[str, int]
+    by_priority: dict[str, int]
+    per_day: list[DayCount]
+    calls: int
+    user_turns: int
+    handoffs: int
 
 
 class TicketLookup(BaseModel):

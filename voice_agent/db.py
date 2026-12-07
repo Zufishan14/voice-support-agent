@@ -4,7 +4,7 @@ import asyncio
 
 import asyncpg
 
-from voice_agent.tickets import NewTicket, Ticket
+from voice_agent.tickets import DayCount, NewTicket, Stats, Ticket
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tickets (
@@ -68,6 +68,39 @@ class PostgresRepository:
         pool = await self._get_pool()
         rows = await pool.fetch("SELECT * FROM tickets ORDER BY id DESC LIMIT $1", limit)
         return [Ticket(**dict(row)) for row in rows]
+
+    async def stats(self, days: int = 14) -> Stats:
+        pool = await self._get_pool()
+        status = await pool.fetch("SELECT status, count(*) AS n FROM tickets GROUP BY status")
+        priority = await pool.fetch("SELECT priority, count(*) AS n FROM tickets GROUP BY priority")
+        per_day = await pool.fetch(
+            """
+            SELECT d::date AS day, count(t.id) AS n
+            FROM generate_series(
+                date_trunc('day', now() AT TIME ZONE 'UTC') - make_interval(days => $1 - 1),
+                date_trunc('day', now() AT TIME ZONE 'UTC'),
+                interval '1 day') AS d
+            LEFT JOIN tickets t
+              ON date_trunc('day', t.created_at AT TIME ZONE 'UTC') = d
+            GROUP BY d ORDER BY d
+            """,
+            days,
+        )
+        calls = await pool.fetchrow(
+            "SELECT count(DISTINCT session_id) AS calls, "
+            "count(*) FILTER (WHERE role = 'user') AS turns FROM transcripts"
+        )
+        handoffs = await pool.fetchval("SELECT count(*) FROM handoffs")
+        by_status = {r["status"]: r["n"] for r in status}
+        return Stats(
+            total=sum(by_status.values()),
+            by_status=by_status,
+            by_priority={r["priority"]: r["n"] for r in priority},
+            per_day=[DayCount(day=r["day"], count=r["n"]) for r in per_day],
+            calls=calls["calls"],
+            user_turns=calls["turns"],
+            handoffs=handoffs,
+        )
 
     async def add_handoff(self, session_id: str, reason: str) -> None:
         pool = await self._get_pool()

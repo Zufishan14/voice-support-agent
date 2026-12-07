@@ -52,7 +52,7 @@ Needs: Docker, `uv`, Node 22, and API keys for Deepgram, Groq and Sarvam
     uv run uvicorn voice_agent.api:create_app --factory --port 8000     # terminal 2
     cd web && npm install && npm run dev                                # terminal 3
 
-Open http://localhost:3000 and click **Start call**. Use headphones, or the
+Open http://localhost:3000 and tap the round microphone button. Use headphones, or the
 agent can hear itself.
 
 Without a microphone: `uv run python -m scripts.chat_text` (typed chat that

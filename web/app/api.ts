@@ -6,13 +6,25 @@ export interface JoinInfo {
   room: string;
 }
 
+export type Priority = "low" | "medium" | "high";
+
 export interface Ticket {
   id: number;
   title: string;
   description: string;
-  priority: "low" | "medium" | "high";
+  priority: Priority;
   status: string;
   created_at: string;
+}
+
+export interface Stats {
+  total: number;
+  by_status: Record<string, number>;
+  by_priority: Partial<Record<Priority, number>>;
+  per_day: { day: string; count: number }[];
+  calls: number;
+  user_turns: number;
+  handoffs: number;
 }
 
 async function request<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
@@ -25,4 +37,5 @@ async function request<T>(path: string, method: "GET" | "POST" = "GET"): Promise
 }
 
 export const getJoinInfo = () => request<JoinInfo>("/api/token", "POST");
-export const getTickets = () => request<Ticket[]>("/api/tickets");
+export const getTickets = (limit = 20) => request<Ticket[]>(`/api/tickets?limit=${limit}`);
+export const getStats = () => request<Stats>("/api/stats");
