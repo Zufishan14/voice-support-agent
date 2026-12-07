@@ -56,10 +56,8 @@ sentence that is safe to say aloud.
 
 ## Run it
 
-Needs API keys for Deepgram, Groq and Sarvam. Copy `.env.example` to `.env` and
-fill them in; `.env` is never committed.
-
-**One command (Linux):**
+Needs: Docker, `uv`, Node 22, and API keys for Deepgram, Groq and Sarvam
+(see `.env.example`).
 
     cp .env.example .env      # add your keys
     docker compose up -d --build
