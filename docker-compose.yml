@@ -58,14 +58,25 @@ services:
     depends_on:
       db: {condition: service_healthy}
       agent: {condition: service_started}
+    # One real query against Postgres, so `docker compose ps` shows "unhealthy"
+    # when the database is gone rather than "up" with every request failing.
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
 
   web:
     build: ./web
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
+    # Started, not healthy: the page shows its own message while the API warms
+    # up, so a slow API should not keep the UI down.
     depends_on:
-      - api
+      api: {condition: service_started}
 
 volumes:
   pgdata:

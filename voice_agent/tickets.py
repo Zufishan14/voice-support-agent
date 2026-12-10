@@ -73,6 +73,9 @@ class ToolResult(BaseModel):
     ok: bool
     message: str
     ticket: Ticket | None = None
+    # Set only when the number was valid and no such ticket exists, so the
+    # caller can tell "no ticket 9999" apart from "the database is down".
+    missing_id: int | None = None
 
 
 class TicketRepository(Protocol):
@@ -182,7 +185,11 @@ class TicketService:
             logger.exception("get_ticket failed")
             return ToolResult(ok=False, message=UNAVAILABLE)
         if ticket is None:
-            return ToolResult(ok=False, message=f"I found no ticket number {lookup.ticket_id}.")
+            return ToolResult(
+                ok=False,
+                message=f"I found no ticket number {lookup.ticket_id}.",
+                missing_id=lookup.ticket_id,
+            )
         return ToolResult(
             ok=True,
             message=(

@@ -7,7 +7,7 @@ from livekit.agents import Agent, RunContext, function_tool, llm
 
 from voice_agent.confirmation import Said
 from voice_agent.knowledge import KnowledgeBase, answer_context
-from voice_agent.language import DIRECTIVE, HANDOFF, SPEECH_CODES, created, readback, reply_language
+from voice_agent.language import DIRECTIVE, HANDOFF, not_found, SPEECH_CODES, created, readback, reply_language
 from voice_agent.tickets import TicketService, spoken_ticket_number
 
 INSTRUCTIONS = """\
@@ -23,11 +23,15 @@ Language:
 - Always write tool arguments in English.
 - Speak only your own side. Never write what the user says or might say.
 
-How-to questions:
-- For any IT question, such as passwords, VPN, Wi-Fi, printers or email, call
-  search_faq first, even if asked before, and answer only from what it returns,
-  naming the source. Give steps as instructions to the user ("check that..."),
-  not as facts about their device.
+Choosing a tool:
+- Choose from the user's latest message alone. Which tool you called on an
+  earlier turn means nothing for this one.
+- If they ask what to do or how to do something ("how do I...", "what should I
+  try?"), call search_faq first, even if asked before, and answer only from what
+  it returns, naming the source. Give steps as instructions to the user ("check
+  that..."), not as facts about their device.
+- If they only report that something is broken, and ask nothing, call
+  draft_ticket.
 
 Tickets:
 - To open a ticket, call draft_ticket straight away, choosing the title and
@@ -137,7 +141,7 @@ class SupportAgent(Agent):
         return None
 
     @function_tool
-    async def get_ticket_status(self, context: RunContext, ticket_id: str) -> str:
+    async def get_ticket_status(self, context: RunContext, ticket_id: str) -> str | None:
         """Look up an existing ticket.
 
         Args:
@@ -145,7 +149,13 @@ class SupportAgent(Agent):
         """
         said = _user_texts(context.session.history.items)
         heard = spoken_ticket_number(said[-1]) if said else None
-        return (await self._tickets.status(heard or ticket_id)).message
+        result = await self._tickets.status(heard or ticket_id)
+        if result.missing_id is None:
+            return result.message
+        # Code says the number back. The model dropped it from every run of the
+        # en-status-missing scenario, which hides a misheard digit.
+        context.session.say(not_found(result.missing_id, reply_language(said)))
+        return None
 
     @function_tool
     async def handoff_to_human(self, context: RunContext, reason: str) -> str | None:

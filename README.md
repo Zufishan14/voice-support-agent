@@ -37,7 +37,7 @@ the keys.
 |---|---|
 | `draft_ticket` | Saves a draft, then **code** reads it back and asks for confirmation |
 | `confirm_ticket` | Creates the ticket only if the user clearly said yes after hearing the whole question; **code** then announces the number |
-| `get_ticket_status` | Looks up a ticket by number |
+| `get_ticket_status` | Looks up a ticket by number; when there is none, **code** says the number back |
 | `search_faq` | Searches 12 sample FAQ articles and answers from them, naming the article |
 | `handoff_to_human` | Logs the request and the reason. **Code** says nobody is being connected, because nothing is |
 
@@ -56,8 +56,10 @@ sentence that is safe to say aloud.
 
 ## Run it
 
-Needs: Docker, `uv`, Node 22, and API keys for Deepgram, Groq and Sarvam
-(see `.env.example`).
+Needs API keys for Deepgram, Groq and Sarvam. Copy `.env.example` to `.env` and
+fill them in; `.env` is never committed.
+
+**One command (Linux):**
 
     cp .env.example .env      # add your keys
     docker compose up -d --build
@@ -66,6 +68,9 @@ Five services come up: Postgres, a LiveKit dev server, the agent worker, the API
 and the web UI. The agent takes about 15 seconds to load its models; wait for
 `registered worker` in `docker compose logs agent`. Then open
 http://localhost:3000.
+
+`docker compose ps` reports the API as healthy only once `GET /api/health`
+returns, and that endpoint runs a real query against Postgres.
 
 The agent and API use the host network, because the LiveKit dev server
 announces `127.0.0.1` as its media address and a container on its own network
@@ -108,8 +113,10 @@ Sarvam is the one component that is not free after its starting credit.
   message to be a clear yes. A false "no" costs one more question; a false
   "yes" creates a ticket nobody asked for.
 - **Important sentences are spoken by code**, not written by the model: the
-  read-back, the new ticket number and the handoff notice. The model cannot
-  reword or skip them. The ticket number is also not interruptible.
+  read-back, the new ticket number, the handoff notice, and "I could not find
+  ticket 9999". The model cannot reword or skip them, and the evaluation caught
+  it dropping the ticket number from the last of those on every run. The ticket
+  number is also not interruptible.
 - **Spoken ticket numbers are read from the user's words.** The model sent
   "106" for "one zero one six".
 - **Reply language is decided from the script of the user's latest message.**
@@ -121,6 +128,15 @@ Sarvam is the one component that is not free after its starting credit.
   the event loop for 37.8 s.
 - **FAQ search is in memory** (12 articles, local multilingual embeddings,
   cosine similarity). Simple and fast: about 15-25 ms per search.
+- **Tool choice is decided by the latest message**, and the prompt says so.
+  Without that line the model carried the previous turn's tool forward: the same
+  sentence drafted a ticket at the start of a call and searched the FAQ after a
+  FAQ question.
+- **Failures have a defined end.** A provider call that keeps failing stops
+  instead of looping: the evaluation retries a scenario three times and then
+  records it as not scored, the database pool gives up after 3 s, and when the
+  LLM fails mid-call the agent speaks a fixed "I am busy" line rather than
+  leaving silence. Nothing retries forever, and nothing fails quietly.
 - **The UI reads the same API a human agent would.** Tickets created by voice
   and tickets read by the dashboard go through one FastAPI service over one
   Postgres schema, not a second path for the demo.
@@ -154,38 +170,68 @@ Read these carefully:
 - Turns that call a tool need two LLM round trips; that is probably why they are
   slower, but I have not split the log by turn type.
 
-### Typed evaluation (tool calls and replies)
+### Typed evaluation, run three times
 
-`uv run python -m scripts.run_eval` runs scripted conversations through the real
-LLM with an in-memory ticket store, then scores each turn in code. Typed input
-skips speech recognition, so these numbers do **not** cover mishearing.
+`scripts/run_eval.py` runs scripted conversations through the real LLM with an
+in-memory ticket store, then scores each turn in code. Typed input skips speech
+recognition, so these numbers do **not** cover mishearing.
 
-20 conversations (13 English, 7 Hindi), 27 turns, after the fixes below:
+    uv run python -m scripts.run_eval --repeat 3
+
+22 scenarios (13 English, 7 Hindi, 2 that switch language mid-call), 31 turns,
+run three times: 66 scenario runs, 93 turns scored, no provider errors.
+
+| | Result |
+|---|---|
+| Scenarios that passed all three runs | 22 of 22 |
+| Flaky (passed some runs, failed others) | 0 |
+| Failed all three runs | 0 |
 
 | Check | English | Hindi | All |
 |---|---|---|---|
-| Correct tools called, in order | 18/18 | 9/9 | 27/27 |
-| Reply language correct (by script) | 18/18 | 9/9 | 27/27 |
-| Required content present, no false claims | 18/18 | 8/9 | 26/27 |
-| Conversations with the wrong number of tickets created | 0 of 20 | | |
+| Tool calls correct, in order | 60/60 | 33/33 | 93/93 (100%) |
+| Reply language correct (by script) | 60/60 | 33/33 | 93/93 (100%) |
+| Required content present, no false claims | 60/60 | 33/33 | 93/93 (100%) |
+| Turn passed all three checks | 60/60 | 33/33 | 93/93 (100%) |
 
-The one content miss was a bug in my scorer (it did not treat a non-breaking
-hyphen as a hyphen); the conversation passed when rerun alone. The first run
-(`eval/results-baseline.md`) scored 26/27 too, but reading the replies showed a
-Hindi sentence promising "we will connect you to a human", which nothing does.
-My banned-phrase list was English only, so it passed. Fixes: the handoff
-sentence is now spoken by code in both languages, and the scorer checks Hindi
-phrases.
+Scenarios that created the wrong number of tickets: 0 of 66. Time per text turn
+(LLM and tools only, **not** voice latency): p50 0.71 s, p95 1.57 s.
+
+**That clean sheet is the second pass, not the first.** The first three-run pass
+scored 87/93 turns, with 20 of 22 scenarios passing every run, 0 flaky and 2
+failing every run. Nothing being flaky is what made the two worth chasing: they
+were defects, not variance.
+
+1. `en-status-missing` — asked to check ticket 9999, the agent called the right
+   tool and answered "I couldn't find a ticket with that number", never saying
+   9999. The tool result contains the number; the model dropped it when
+   rewriting. That matters because speech recognition mishears digits, and a
+   user cannot correct a number they never hear. Fixed the way this project
+   fixes that class of problem: code speaks the sentence, in both languages,
+   with the number in it.
+2. `mix-hi-then-en` — "My laptop screen is flickering" drafted a ticket when it
+   was the first thing said, but searched the FAQ when it followed a Hindi FAQ
+   question. Same sentence, different tool, decided by the previous turn.
+   `mix-en-then-hi` passing with the identical sentence is what showed it was
+   carry-over rather than a bad expectation. Fixed in the prompt: choose the
+   tool from the latest message alone, and "asks what to do" is separated from
+   "reports something broken".
+
+Both fixes were confirmed by a second three-run pass, which is the table above.
+Repeats are whole passes over the set rather than three attempts at one
+scenario, so a bad minute on the provider cannot land entirely on one test.
 
 Limits of this evaluation:
-- I wrote the 20 conversations and then tuned the prompt against them, so the
-  second run is not an independent test.
-- Two conversations that switch language mid-call were added after a voice test
-  showed a Hindi reply to an English sentence. They are in `eval/scenarios.json`
-  and have not been scored here yet.
+- I wrote the scenarios and then tuned the prompt against them, so this is not
+  an independent test.
+- An earlier run (`eval/results-baseline.md`) scored 26/27, but reading the
+  replies showed a Hindi sentence promising "we will connect you to a human",
+  which nothing does. My banned-phrase list was English only, so it passed.
+  Fixes: the handoff sentence is now spoken by code in both languages, and the
+  scorer checks Hindi phrases. A passing score only means the checks passed.
 - Replies are checked for tools, language and a few required words, not for
-  being fully correct. Known wrong: one Hindi FAQ reply says the printer
-  "has paper and shows no error" instead of telling the user to check.
+  being fully correct. Known wrong: one Hindi FAQ reply says the printer "has
+  paper and shows no error" instead of telling the user to check.
 
 ### FAQ retrieval
 
@@ -218,6 +264,7 @@ leaving mid read-back created nothing.
   treated as English. The greeting is always English.
 - Asked for a status without a number, the model sometimes supplies one from
   earlier in the conversation instead of asking. It should ask every time.
+  (`en-status-no-number` passes in the typed evaluation; this showed up by voice.)
 - Barge-in uses VAD only: LiveKit's adaptive interruption model returned a 401
   against my local server and the SDK fell back. I did not tune interruption
   timing, so a pause mid-sentence can end a turn early.

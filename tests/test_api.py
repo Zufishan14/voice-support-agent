@@ -82,3 +82,8 @@ def test_stats_and_database_down() -> None:
     body = TestClient(create_app(FakeStore(), ENV)).get("/api/stats").json()
     assert body["total"] == 1 and body["per_day"][0]["day"] == "2026-12-04"
     assert TestClient(create_app(FakeStore(fail=True), ENV)).get("/api/stats").status_code == 503
+
+
+def test_health_fails_when_the_database_is_gone() -> None:
+    assert TestClient(create_app(FakeStore(), ENV)).get("/api/health").json() == {"status": "ok"}
+    assert TestClient(create_app(FakeStore(fail=True), ENV)).get("/api/health").status_code == 503

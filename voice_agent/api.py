@@ -77,6 +77,16 @@ def create_app(
     def token() -> JoinInfo:
         return join_info(env)
 
+    @app.get("/api/health")
+    async def health() -> dict[str, str]:
+        """Liveness plus one real query, so a probe fails when Postgres is gone."""
+        try:
+            await store.list_tickets(1)
+        except Exception as exc:
+            logger.exception("health check failed")
+            raise HTTPException(503, "The ticket database is not reachable.") from exc
+        return {"status": "ok"}
+
     @app.get("/api/tickets")
     async def tickets(limit: int = Query(20, ge=1, le=500)) -> list[Ticket]:
         try:

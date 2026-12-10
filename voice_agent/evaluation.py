@@ -122,6 +122,66 @@ def score_turns(scenario: Scenario, outcome: ScenarioOutcome) -> list[TurnScore]
     ]
 
 
+class Stability(BaseModel):
+    """How one scenario fared across repeated runs of the same script."""
+
+    name: str
+    runs: int = 0
+    passed: int = 0
+    errors: int = 0
+
+    @property
+    def flaky(self) -> bool:
+        return 0 < self.passed < self.runs
+
+
+def scenario_passed(scenario: Scenario, outcome: ScenarioOutcome) -> bool:
+    """A run passes only if every turn passed and the ticket count is right."""
+    if outcome.error is not None or len(outcome.turns) != len(scenario.turns):
+        return False
+    return outcome.tickets_created == scenario.tickets_created and all(
+        score.passed for score in score_turns(scenario, outcome)
+    )
+
+
+def stability(scenarios: list[Scenario], outcomes: list[ScenarioOutcome]) -> list[Stability]:
+    """One row per scenario, counting how many of its runs passed."""
+    by_name = {s.name: s for s in scenarios}
+    rows: dict[str, Stability] = {}
+    for outcome in outcomes:
+        row = rows.setdefault(outcome.name, Stability(name=outcome.name))
+        row.runs += 1
+        row.errors += int(outcome.error is not None)
+        row.passed += int(scenario_passed(by_name[outcome.name], outcome))
+    return [rows[s.name] for s in scenarios if s.name in rows]
+
+
+def stability_report(scenarios: list[Scenario], outcomes: list[ScenarioOutcome]) -> str:
+    """Which scenarios give the same answer every time, and which do not.
+
+    The model is free to vary, so one passing run says less than three.
+    """
+    rows = stability(scenarios, outcomes)
+    if not rows:
+        return "No scenario ran."
+    most = max(row.runs for row in rows)
+    always = [row for row in rows if row.runs and row.passed == row.runs]
+    flaky = [row for row in rows if row.flaky]
+    never = [row for row in rows if row.passed == 0]
+    lines = [
+        f"Repeated runs: {len(rows)} scenarios, up to {most} runs each, "
+        f"{sum(row.runs for row in rows)} runs in total.",
+        "",
+        f"- Passed every run: {len(always)} of {len(rows)}",
+        f"- Flaky (passed some runs, failed others): {len(flaky)}",
+        f"- Failed every run: {len(never)}",
+    ]
+    if flaky or never:
+        lines += ["", "| Scenario | Runs passed | Provider errors |", "|---|---|---|"]
+        lines += [f"| {r.name} | {r.passed}/{r.runs} | {r.errors} |" for r in flaky + never]
+    return "\n".join(lines)
+
+
 def _ratio(passed: int, total: int) -> str:
     return f"{passed}/{total} ({passed / total:.0%})" if total else "n/a"
 
@@ -133,7 +193,7 @@ def report(scenarios: list[Scenario], outcomes: list[ScenarioOutcome]) -> str:
     scores = [s for o in done for s in score_turns(by_name[o.name], o)]
     wrong_count = [o for o in done if o.tickets_created != by_name[o.name].tickets_created]
 
-    lines = [f"Scenarios run: {len(done)} of {len(scenarios)}", "", "| Check | English | Hindi | All |", "|---|---|---|---|"]
+    lines = [f"Scenario runs scored: {len(done)} of {len(outcomes)}", "", "| Check | English | Hindi | All |", "|---|---|---|---|"]
     for label, field in (
         ("Tool calls correct", "tools_ok"),
         ("Reply language correct", "language_ok"),

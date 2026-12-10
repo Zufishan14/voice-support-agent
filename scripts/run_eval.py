@@ -5,6 +5,10 @@ tier, so a full run is slow.
 
 Run: uv run python -m scripts.run_eval
      uv run python -m scripts.run_eval --only en-create
+     uv run python -m scripts.run_eval --repeat 3    # same scripts, three times
+
+The model is free to vary, so one passing run proves little. --repeat runs the
+whole set again and reports which scenarios passed every time.
 """
 
 import argparse
@@ -24,6 +28,7 @@ from voice_agent.evaluation import (
     TurnOutcome,
     load_scenarios,
     report,
+    stability_report,
 )
 from voice_agent.knowledge import KnowledgeBase, load_knowledge_base
 from voice_agent.providers import build_llm
@@ -110,7 +115,12 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", help="run scenarios whose name contains this")
     parser.add_argument("--pace", type=float, default=15.0, help="seconds per LLM call")
+    parser.add_argument(
+        "--repeat", type=int, default=1, help="run the whole set this many times"
+    )
     args = parser.parse_args()
+    if args.repeat < 1:
+        raise SystemExit("--repeat must be at least 1.")
 
     settings = load_settings(os.environ)
     scenarios = load_scenarios(ROOT / "eval" / "scenarios.json")
@@ -120,13 +130,25 @@ async def main() -> None:
         raise SystemExit("No scenario matches.")
     kb = load_knowledge_base(ROOT)
 
-    outcomes = []
-    for number, scenario in enumerate(scenarios, 1):
-        print(f"[{number}/{len(scenarios)}] {scenario.name}", flush=True)
-        outcomes.append(await run_scenario(scenario, settings, kb, args.pace))
+    # Whole set, then repeat. Running one scenario three times in a row would
+    # measure one moment; spreading the repeats samples three.
+    outcomes: list[ScenarioOutcome] = []
+    for run in range(1, args.repeat + 1):
+        if args.repeat > 1:
+            print(f"===== run {run} of {args.repeat} =====", flush=True)
+        for number, scenario in enumerate(scenarios, 1):
+            print(f"[{number}/{len(scenarios)}] {scenario.name}", flush=True)
+            outcomes.append(await run_scenario(scenario, settings, kb, args.pace))
 
-    summary = f"Model: {settings.llm_model}\n{report(scenarios, outcomes)}\n"
-    name = "partial.md" if args.only else "results.md"
+    parts = [f"Model: {settings.llm_model}"]
+    if args.repeat > 1:
+        parts.append(stability_report(scenarios, outcomes))
+    parts.append(report(scenarios, outcomes))
+    summary = "\n\n".join(parts) + "\n"
+    if args.only:
+        name = "partial.md"
+    else:
+        name = "results-repeat.md" if args.repeat > 1 else "results.md"
     (ROOT / "eval" / name).write_text(summary, encoding="utf-8")
     print(f"\n{summary}\nSaved to eval/{name}")
 

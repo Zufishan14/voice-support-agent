@@ -108,9 +108,19 @@ def test_status_accepts_spoken_forms() -> None:
 
 def test_unknown_and_nonsense_ids() -> None:
     service = TicketService(FakeRepo(), "s")
-    assert "no ticket number 9999" in asyncio.run(service.status("9999")).message
+    missing = asyncio.run(service.status("9999"))
+    assert "no ticket number 9999" in missing.message
+    # The caller needs "no such ticket" apart from "the database is down".
+    assert missing.missing_id == 9999
     for bad in ("abc", "0", "99999999999999"):
-        assert "isn't a ticket number" in asyncio.run(service.status(bad)).message
+        result = asyncio.run(service.status(bad))
+        assert "isn't a ticket number" in result.message
+        assert result.missing_id is None
+
+
+def test_a_broken_database_is_not_reported_as_a_missing_ticket() -> None:
+    service = TicketService(FakeRepo(broken=True), "s")
+    assert asyncio.run(service.status("1001")).missing_id is None
 
 
 def test_database_down_is_speakable_and_draft_survives() -> None:

@@ -9,6 +9,9 @@ from voice_agent.evaluation import (
     load_scenarios,
     reply_matches,
     report,
+    scenario_passed,
+    stability,
+    stability_report,
     tools_match,
 )
 from voice_agent.language import HANDOFF
@@ -59,7 +62,7 @@ def test_report_counts_failures_and_never_scores_errors() -> None:
         ScenarioOutcome(name="b", error="rate limited"),
     ]
     text = report(scenarios, outcomes)
-    assert "Scenarios run: 1 of 2" in text
+    assert "Scenario runs scored: 1 of 2" in text
     assert "| Tool calls correct | 0/1 (0%) | n/a | 0/1 (0%) |" in text
     assert "wrong number of tickets created: 1" in text
     assert "b: NOT SCORED, rate limited" in text
@@ -76,3 +79,60 @@ def test_hindi_false_promise_from_the_first_run_is_caught() -> None:
 def test_lookalike_hyphens_and_spaces_still_match() -> None:
     turn = ExpectedTurn(user="x", reply_has=["Office Wi-Fi", "ticket 9999"])
     assert reply_matches("Office Wi\u2011Fi, ticket\u202f9999", turn)
+
+
+def _scenario(name: str) -> Scenario:
+    return Scenario(name=name, turns=[ExpectedTurn(user="hi", tools=["search_faq"])])
+
+
+def _good(name: str) -> ScenarioOutcome:
+    return ScenarioOutcome(
+        name=name, turns=[TurnOutcome(tools=["search_faq"], reply="Sure.", seconds=1.0)]
+    )
+
+
+def _bad(name: str) -> ScenarioOutcome:
+    return ScenarioOutcome(
+        name=name, turns=[TurnOutcome(tools=[], reply="Sure.", seconds=1.0)]
+    )
+
+
+def test_a_run_passes_only_when_every_turn_and_the_ticket_count_are_right() -> None:
+    scenario = _scenario("a")
+    assert scenario_passed(scenario, _good("a"))
+    assert not scenario_passed(scenario, _bad("a"))
+    assert not scenario_passed(scenario, ScenarioOutcome(name="a", error="rate limited"))
+    # Right turns, but it created a ticket the script did not ask for.
+    extra = _good("a")
+    extra.tickets_created = 1
+    assert not scenario_passed(scenario, extra)
+
+
+def test_a_short_run_is_a_failure_not_a_crash() -> None:
+    # A provider failure mid-scenario leaves fewer turns than the script has.
+    scenario = Scenario(name="a", turns=[ExpectedTurn(user="hi"), ExpectedTurn(user="bye")])
+    assert not scenario_passed(scenario, ScenarioOutcome(name="a"))
+
+
+def test_stability_counts_each_scenario_across_runs() -> None:
+    scenarios = [_scenario("steady"), _scenario("flaky"), _scenario("broken")]
+    outcomes = [
+        _good("steady"), _good("steady"),
+        _good("flaky"), _bad("flaky"),
+        ScenarioOutcome(name="broken", error="rate limited"), _bad("broken"),
+    ]
+    rows = {row.name: row for row in stability(scenarios, outcomes)}
+    assert (rows["steady"].passed, rows["steady"].runs) == (2, 2)
+    assert rows["flaky"].flaky and rows["flaky"].passed == 1
+    assert rows["broken"].passed == 0 and rows["broken"].errors == 1
+    assert not rows["steady"].flaky
+
+
+def test_stability_report_names_only_the_unreliable_scenarios() -> None:
+    scenarios = [_scenario("steady"), _scenario("flaky")]
+    outcomes = [_good("steady"), _good("steady"), _good("flaky"), _bad("flaky")]
+    text = stability_report(scenarios, outcomes)
+    assert "Passed every run: 1 of 2" in text
+    assert "Flaky (passed some runs, failed others): 1" in text
+    assert "| flaky | 1/2 | 0 |" in text
+    assert "| steady |" not in text

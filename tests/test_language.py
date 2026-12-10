@@ -43,3 +43,15 @@ def test_every_language_has_a_directive() -> None:
 
     assert DIRECTIVE["en"].startswith("Reply") and "English" in DIRECTIVE["en"]
     assert "Devanagari" in DIRECTIVE["hi"]
+
+
+def test_not_found_says_the_number_in_both_languages() -> None:
+    from voice_agent.language import not_found
+
+    assert "9999" in not_found(9999, "en")
+    assert "9999" in not_found(9999, "hi")
+    assert language_is_hindi(not_found(9999, "hi"))
+
+
+def language_is_hindi(text: str) -> bool:
+    return any("\u0900" <= c <= "\u097f" for c in text)

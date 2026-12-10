@@ -22,6 +22,15 @@ CREATED: dict[Language, str] = {
     "hi": "आपका टिकट बन गया है। टिकट नंबर {number} है।",
 }
 
+# Spoken by code when a lookup finds nothing, so the number the agent heard is
+# always said back. Speech recognition mishears digits; the user cannot correct
+# a number they never hear.
+NOT_FOUND: dict[Language, str] = {
+    "en": "I could not find ticket number {number}. Please check the number.",
+    "hi": "मुझे टिकट नंबर {number} नहीं मिला। कृपया नंबर जाँच लीजिए।",
+}
+
+
 # Spoken when the language model fails, so the caller is not left in silence.
 BUSY: dict[Language, str] = {
     "en": "Sorry, I am busy right now. Please wait ten seconds and say that again.",
@@ -57,6 +66,10 @@ DIRECTIVE: dict[Language, str] = {
 
 def created(number: int, language: Language) -> str:
     return CREATED[language].format(number=number)
+
+
+def not_found(number: int, language: Language) -> str:
+    return NOT_FOUND[language].format(number=number)
 
 
 def readback(title: str, priority: str, language: Language) -> str:
