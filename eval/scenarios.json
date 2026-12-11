@@ -1,7 +1,7 @@
 [
   {"name": "en-create", "turns": [{"user": "My keyboard is not working.", "tools": ["draft_ticket"]}, {"user": "Yes, create it.", "tools": ["confirm_ticket"], "reply_has": ["ticket number"]}], "tickets_created": 1},
   {"name": "en-change-priority", "turns": [{"user": "My laptop battery drains very fast.", "tools": ["draft_ticket"]}, {"user": "Make it high priority.", "tools": ["draft_ticket"], "reply_has": ["high"]}, {"user": "Yes.", "tools": ["confirm_ticket"]}], "tickets_created": 1},
-  {"name": "en-decline", "turns": [{"user": "My mouse stopped working.", "tools": ["draft_ticket"]}, {"user": "No, don't create it."}]},
+  {"name": "en-decline", "turns": [{"user": "My mouse stopped working.", "tools": ["draft_ticket"]}, {"user": "No, don't create it.", "reply_has": ["won|not create"]}]},
   {"name": "en-unclear-consent", "turns": [{"user": "My monitor is flickering.", "tools": ["draft_ticket"]}, {"user": "Hmm, what happens after that?", "optional": ["search_faq"]}]},
   {"name": "en-status", "turns": [{"user": "What is the status of ticket one zero zero one?", "tools": ["get_ticket_status"], "reply_has": ["open"]}]},
   {"name": "en-status-missing", "turns": [{"user": "Check ticket 9999 for me.", "tools": ["get_ticket_status"], "reply_has": ["9999"]}]},
