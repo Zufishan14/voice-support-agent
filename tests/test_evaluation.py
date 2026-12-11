@@ -8,6 +8,7 @@ from voice_agent.evaluation import (
     language_matches,
     load_scenarios,
     reply_matches,
+    reply_matches,
     report,
     scenario_passed,
     stability,
@@ -136,3 +137,13 @@ def test_stability_report_names_only_the_unreliable_scenarios() -> None:
     assert "Flaky (passed some runs, failed others): 1" in text
     assert "| flaky | 1/2 | 0 |" in text
     assert "| steady |" not in text
+
+
+def test_reply_has_accepts_any_alternative() -> None:
+    expected = ExpectedTurn(user="x", reply_has=["Printers", "जाँच|सुनिश्चित"])
+    assert reply_matches("Printers: जाँचें कि कागज़ है।", expected)
+    assert reply_matches("Printers: कागज़ है, यह सुनिश्चित करें।", expected)
+    # Neither alternative: the reply states a fact instead of an instruction.
+    assert not reply_matches("Printers: प्रिंटर में कागज़ है।", expected)
+    # Every entry is still required.
+    assert not reply_matches("जाँचें कि कागज़ है।", expected)

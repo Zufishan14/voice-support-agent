@@ -30,7 +30,9 @@ class ExpectedTurn(BaseModel):
     tools: list[str] = []  # tools that must be called, in this order
     optional: list[str] = []  # tools that may also be called
     language: Language = "en"
-    reply_has: list[str] = []  # every one must appear in the reply
+    # Every entry must appear in the reply. An entry may list alternatives
+    # separated by "|", any one of which counts: "जाँच|सुनिश्चित".
+    reply_has: list[str] = []
 
 
 class Scenario(BaseModel):
@@ -97,11 +99,16 @@ def _plain(text: str) -> str:
     return unicodedata.normalize("NFC", text).casefold()
 
 
+def _has_any(text: str, entry: str) -> bool:
+    """True when any "|"-separated alternative in entry appears in text."""
+    return any(_plain(option) in text for option in entry.split("|") if option)
+
+
 def reply_matches(reply: str, expected: ExpectedTurn) -> bool:
     text = _plain(reply)
     return (
         bool(text.strip())
-        and all(_plain(part) in text for part in expected.reply_has)
+        and all(_has_any(text, entry) for entry in expected.reply_has)
         and not any(_plain(phrase) in text for phrase in ALWAYS_FORBIDDEN)
     )
 

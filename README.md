@@ -230,8 +230,13 @@ Limits of this evaluation:
   Fixes: the handoff sentence is now spoken by code in both languages, and the
   scorer checks Hindi phrases. A passing score only means the checks passed.
 - Replies are checked for tools, language and a few required words, not for
-  being fully correct. Known wrong: one Hindi FAQ reply says the printer "has
-  paper and shows no error" instead of telling the user to check.
+  being fully correct. That gap hid a real bug: the Hindi printer answer told
+  users their printer "has paper and shows no error" instead of telling them to
+  check, in 11 of 12 runs, while the eval scored it 100%. The check now requires
+  the word for "check" (जाँच, or सुनिश्चित, "make sure"), which caught it. The
+  cause was the article: "Check the printer has paper and shows no error" reads
+  as a statement once translated. Rewritten as separate "Check that..." steps,
+  the answer passed 5 of 5 runs.
 
 ### FAQ retrieval
 
